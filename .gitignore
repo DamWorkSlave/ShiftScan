@@ -1,8 +1,11 @@
-/dist/
-/dist.new/
-/node_modules/
-/vendor-cache/
-/playwright-report/
-/test-results/
-/ShiftScan-*.ics
-/ShiftScan-backup*.json
+# Never commit real rosters or personal data
+_private/
+*.jpg
+*.jpeg
+*.heic
+*.pdf
+!assets/**
+# Local backups exported from the app
+shiftscan-backup-*.json
+.DS_Store
+Thumbs.db

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShiftScan tests</title>
+  <style>
+    body { font: 15px -apple-system, system-ui, sans-serif; margin: 20px; }
+    li { margin: 4px 0; } .ok { color: #1e8e3e; } .ko { color: #d70015; }
+    #sum { font-weight: 700; font-size: 18px; }
+  </style>
+</head>
+<body>
+  <h1>ShiftScan tests</h1>
+  <div id="sum">Running…</div>
+  <ol id="list"></ol>
+  <script type="module">
+    import { run } from './tests.js';
+    const list = document.getElementById('list');
+    const { pass, fail, results } = await run((r) => {
+      const li = document.createElement('li');
+      li.className = r.ok ? 'ok' : 'ko';
+      li.textContent = `${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? ` (${r.ms} ms)` : ' — ' + r.error}`;
+      list.appendChild(li);
+    });
+    document.getElementById('sum').textContent = `${pass} passed, ${fail} failed`;
+    window.TEST_RESULTS = { pass, fail, results };
+  </script>
+</body>
+</html>
