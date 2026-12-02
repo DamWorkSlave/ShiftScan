@@ -164,6 +164,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .code-list small { display: block; color: var(--muted); }
 dialog { padding: 0; max-height: min(86vh, 740px); width: min(510px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 15px 70px #0005; }
 dialog::backdrop { background: #17213a79; }
+.source-cell { display: flex; align-items: center; gap: .75rem; color: var(--muted); font-size: .88rem; }
+.source-cell img { width: 82px; height: 65px; object-fit: contain; background: #fff; border-radius: 6px; border: 1px solid var(--line); }
 .dialog-body { padding: 19px; }
 .dialog-body > * + *, .dialog-body form > * + * { margin-top: 12px; }
 .dialog-actions { justify-content: flex-end; }

@@ -108,7 +108,9 @@ function editShift(number, isDraft) {
   const selectedMonth = isDraft ? draft.month : month;
   const current = isDraft ? draft.days[number] : data.schedules[month]?.days[number];
   const tx = t();
+  const image = isDraft ? draft.evidence?.[number] : null;
   openDialog(dateLabel(selectedMonth, number, data.profile.lang), `<form data-modal="shift">
+    ${image ? `<div class="source-cell"><span>${tx.sourceCell}</span><img src="${e(image)}" alt="${tx.sourceCell}"></div>` : ''}
     ${shiftFields(current, tx, data.profile.codes)}<p data-error class="error" hidden role="alert"></p>
     <div class="actions dialog-actions">${current ? button(tx.clearDay, 'clearDay', 'trash', 'danger') : ''}
     <button class="button primary">${icon('check',18)} ${tx.saveDay}</button></div></form>`, async (form, clearDay = false) => {
@@ -249,8 +251,9 @@ function runAnalysis() {
       if (meter) meter.value = progress;
     });
     if (result.month) scanner.month = result.month;
+    if (result.layout) scanner.layout = result.layout;
     if (result.reason) scanner.error = result.reason;
-    else draft = { month: result.month, days: result.days, checked: false, manual: false };
+    else draft = { month: result.month, days: result.days, evidence: result.evidence, checked: false, manual: false };
   }, 'analyzing');
 }
 const actions = {
@@ -299,7 +302,7 @@ const actions = {
   page: (step) => scannerWork(() => loadPage(scanner, scanner.pageIndex + Number(step)), 'loading'),
   pickRegion: (kind) => { scanner.pick = kind; scanner.points = []; render(); },
   recoverRow: () => {
-    actions.pickRegion('row');
+    actions.pickRegion(scanner.layout ? 'staff' : scanner.month ? 'ends' : 'row');
     app.querySelector('#previewViewport').scrollIntoView({ block: 'center' });
   },
   cancelPick: () => { scanner.pick = ''; scanner.points = []; render(); },
@@ -355,6 +358,7 @@ app.addEventListener('change', async (event) => {
   }
   if (name === 'scanMonth' || name === 'scanYear') {
     scanner.month = formMonth(app.querySelector('[name="scanYear"]').value, app.querySelector('[name="scanMonth"]').value);
+    scanner.layout = null;
   }
   if (name === 'numericOvertime') scanner.numericOvertime = checked;
   if (name === 'reviewed' && draft) {

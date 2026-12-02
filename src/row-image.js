@@ -41,7 +41,7 @@ function followRule(get, width, left, right, radius) {
   };
 }
 
-export function straightenRow(source, points, count) {
+export function straightenRow(source, points, count, layout) {
   // The homography is also the fallback when the selected row has no visible rules.
   const straight = rectify(source, points);
   const { width, height } = source;
@@ -60,11 +60,20 @@ export function straightenRow(source, points, count) {
   }).some((h) => h < rowHeight * .53 || h > rowHeight * 1.65)) return straight;
 
   const roughStep = (tr[0] + br[0] - tl[0] - bl[0]) / 2 / count;
+  const first = layout?.rails[0], last = layout?.rails.at(-1);
+  const project = (rail, y) => rail.x + (y - layout.pivot) * rail.slope;
+  const aligned = layout?.rails.length === count + 1
+    && Math.abs(tl[0] - project(first, tl[1])) < roughStep * .24
+    && Math.abs(tr[0] - project(last, tr[1])) < roughStep * .24;
   const edges = Array.from({ length: count + 1 }, (_, i) => {
     const u = i / count;
     const a = tl[0] + (tr[0] - tl[0]) * u, b = bl[0] + (br[0] - bl[0]) * u;
     if (i === 0 || i === count) return { a, b };
     const mid = (a + b) / 2;
+    if (aligned) {
+      const rail = layout.rails[i];
+      return { a: project(rail, top(rail.x)), b: project(rail, bottom(rail.x)) };
+    }
     const y = Math.round((top(mid) + bottom(mid)) / 2);
     let best = { shift: 0, slope: 0, score: 0 };
     const span = Math.round(rowHeight * 2.4);

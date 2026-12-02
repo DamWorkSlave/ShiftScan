@@ -98,7 +98,9 @@ export function scannerView(state, data, t) {
           const vertices = area.map(([x, y]) => `${x * 100},${y * 100}`).join(' ');
           return `<svg class="row-outline ${style}" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="${vertices}" vector-effect="non-scaling-stroke"/></svg>`;
         }).join('')}</div></div></div>
-        ${pick ? `<p class="hint" role="status">${pick === 'crop' ? t.cropHelp : t.rowHelp} (${points.length}/4)</p>` : ''}
+        ${pick ? `<p class="hint" role="status">${pick === 'staff' ? t.staffHelp
+          : pick === 'ends' ? (points.length ? t.lastDayHelp : t.firstDayHelp)
+            : `${pick === 'crop' ? t.cropHelp : t.rowHelp} (${points.length}/4)`}</p>` : ''}
         <div class="actions import-actions">
         ${pick ? button(t.pickCancel, 'cancelPick', '', 'secondary') :
           button(t.rotate, 'rotate', '', 'secondary', '', busy) + button(t.crop, 'pickRegion', '', 'secondary', 'crop', busy) +
@@ -113,7 +115,7 @@ export function scannerView(state, data, t) {
       <label class="check"><input name="numericOvertime" type="checkbox"${numericOvertime ? ' checked' : ''}><span>${t.otPolicy}</span></label>
       <p class="hint">${t.otHelp}</p></fieldset>
       ${error ? `<p class="error" role="alert">${t[error] || t.ocrUnavailable}</p>
-        ${canvas && !pick && ['noHeader','noEmployee','ambiguousEmployee','noCodes'].includes(error) ? button(t.row, 'recoverRow', '', 'secondary wide') : ''}` : ''}
+        ${canvas && !pick && ['noHeader','noEmployee','ambiguousEmployee','noCodes'].includes(error) ? button(t.guidedRow, 'recoverRow', '', 'secondary wide') : ''}` : ''}
       ${busy ? `<div class="progress" role="status"><progress max="1"${progress > 0 ? ` value="${progress}"` : ''}></progress><p>${busy === 'loading' ? t.loading : t.progress}</p></div>` : button(t.analyze, 'analyze', 'scanner', 'primary wide', '', !canvas || Boolean(pick))}
     </aside></div>`;
 }

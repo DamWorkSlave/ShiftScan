@@ -149,6 +149,14 @@ try {
   assert.doesNotMatch(last, /Confirmed|Rest day/);
   assert.match(await row(1).innerText(), /Unassigned/);
   await action('backScan').click();
+  const guidedCorners = await page.evaluate(async () => {
+    const { photoRowFromCenters } = await import('./photo-grid.js');
+    const source = document.querySelector('#preview canvas');
+    return photoRowFromCenters(source, [[145.5 / 1024, 128 / 380], [955.5 / 1024, 128 / 380]], 31);
+  });
+  assert.ok(guidedCorners?.length === 4, 'Tapping the first and last cells should find the row outline');
+  assert.ok(Math.abs(guidedCorners[0][1] - 109 / 380) < .02);
+  assert.ok(Math.abs(guidedCorners[2][1] - 146 / 380) < .02);
   await action('zoom', '50').click();
   await page.getByText('150%', { exact: true }).waitFor();
   await action('zoom', '-50').click();
@@ -163,6 +171,9 @@ try {
   assert.match(await row(2).innerText(), /8a/);
   assert.match(await row(31).innerText(), /8e/);
   assert.match(await row(1).innerText(), /Unassigned/);
+  await action('editDraft', '31').click();
+  await page.getByRole('img', { name: 'Cell from the photo' }).waitFor();
+  await action('closeDialog').click();
   const allowedBlob = 'blob:' + new URL(url).origin + '/';
   assert.deepEqual(requests.filter(([method, address]) => method !== 'GET' || !address.startsWith(url) && !address.startsWith(allowedBlob)), [],
     'Only same-origin static requests and local Blob reads expected');

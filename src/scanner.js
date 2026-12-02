@@ -1,16 +1,17 @@
-import { dayCount, findCode, validMonth } from './model.js';
+import { dayCount, findCode, normalizeDigits, validMonth } from './model.js';
 import { parseRoster, detectMonth, rowsFromWords, mapCells } from './parser.js';
 import { canvasOf, enhance, imageCanvas, rectify, detectGrid, rotate } from './image.js';
 import { straightenRow } from './row-image.js';
 import { printedCodeMatcher } from './printed-codes.js';
+import { detectPhotoLayout, photoRowCorners, photoRowFromCenters } from './photo-grid.js';
 import { openPDF, pdfPage, readWords, withOCR } from './document.js';
 
 export function scannerState() {
   return { doc: null, original: null, canvas: null, words: [], month: '', error: '', busy: '', progress: 0,
-    pick: '', points: [], row: null, otRow: null, pageIndex: 1, numericOvertime: false, zoom: 100 };
+    pick: '', points: [], row: null, otRow: null, layout: null, pageIndex: 1, numericOvertime: false, zoom: 100 };
 }
 function clearSelection(state) {
-  Object.assign(state, { pick: '', points: [], row: null, otRow: null, error: '', zoom: 100 });
+  Object.assign(state, { pick: '', points: [], row: null, otRow: null, layout: null, error: '', zoom: 100 });
 }
 export async function disposeDocument(state) {
   const { doc } = state;
@@ -46,14 +47,29 @@ export function resetSource(state) {
   clearSelection(state);
 }
 export function pickPoint(state, point) {
+  if (state.pick === 'staff') {
+    const row = photoRowCorners(state.canvas, state.layout, point);
+    state.error = row ? '' : 'rowNotFound';
+    if (row) { state.row = row; state.pick = ''; }
+    return;
+  }
   state.points.push(point);
   const { pick, points, canvas } = state;
+  if (pick === 'ends') {
+    if (points.length !== 2) return;
+    state.row = photoRowFromCenters(canvas, points, dayCount(state.month));
+    state.error = state.row ? '' : 'rowNotFound';
+    state.points = [];
+    if (state.row) state.pick = '';
+    return;
+  }
   if (points.length !== 4) return;
   try {
     if (pick === 'crop') {
       state.canvas = rectify(canvas, points);
       if (canvas !== state.original) canvas.width = canvas.height = 1;
       state.row = state.otRow = null;
+      state.layout = null;
       state.zoom = 100;
     } else {
       const sample = rectify(canvas, points);
@@ -70,8 +86,8 @@ function readMonth(words) {
   const text = rowsFromWords(words).map(({ words: row }) => row.map(({ text }) => text).join(' ')).join('\n');
   return detectMonth(text);
 }
-async function selectedRow(worker, source, area, size, codes) {
-  const selected = straightenRow(source, area, size);
+async function selectedRow(worker, source, area, size, codes, layout) {
+  const selected = straightenRow(source, area, size, layout);
   const cleaned = enhance(selected);
   const columns = 8, tileWidth = 110, tileHeight = 90;
   const montage = canvasOf(columns * tileWidth, Math.ceil(size / columns) * tileHeight);
@@ -139,10 +155,47 @@ async function selectedRow(worker, source, area, size, codes) {
         if (code) cells[i] = { text: code, confidence: null, suggested: true };
       }
     }
-    return cells;
+    const evidence = {};
+    if (codes) {
+      const width = selected.width / size;
+      tile.width = Math.ceil(width);
+      tile.height = selected.height;
+      for (let i = 0; i < size; i++) {
+        tileContext.drawImage(selected, i * width, 0, width, selected.height, 0, 0, tile.width, tile.height);
+        evidence[i + 1] = tile.toDataURL('image/png');
+      }
+    }
+    return { cells, evidence };
   } finally {
     for (const canvas of [selected, cleaned, montage, tile]) canvas.width = canvas.height = 1;
   }
+}
+async function findPhotoEmployee(worker, canvas, layout, words, id) {
+  if (!id.trim()) return null;
+  const left = layout.rails[0].x;
+  const find = (input) => input.filter(({ text, x, w, y }) =>
+    normalizeDigits(text).trim() === normalizeDigits(id).trim() && x + w / 2 < left && y >= layout.header - 2);
+  let candidates = find(words);
+  if (!candidates.length && /^\d+$/.test(normalizeDigits(id).trim())) {
+    const [start, end] = layout.marginRails;
+    const top = Math.max(0, Math.floor(layout.header - layout.step * .45));
+    const offset = start && end && end.x - start.x >= layout.step * 1.15
+      ? Math.max(0, Math.floor(start.x - Math.abs(start.slope) * canvas.height - 4)) : 0;
+    const right = offset && end
+      ? Math.min(left, Math.ceil(end.x + Math.abs(end.slope) * canvas.height + 4)) : left;
+    const margin = canvasOf(right - offset, canvas.height - top);
+    try {
+      margin.getContext('2d').drawImage(canvas, -offset, -top);
+      for (const mode of ['6', '11']) {
+        const words = await readWords(worker, margin, { mode, whitelist: '0123456789' });
+        candidates = find(words.map((word) => ({ ...word, x: word.x + offset, y: word.y + top })));
+        if (candidates.length) break;
+      }
+    } finally { margin.width = margin.height = 1; }
+  }
+  if (candidates.length !== 1) return null;
+  const { x, y, w, h } = candidates[0];
+  return photoRowCorners(canvas, layout, [(x + w / 2) / canvas.width, (y + h / 2) / canvas.height]);
 }
 export async function analyzeSource(state, profile, logger) {
   const { original, canvas, words, row, otRow, month, numericOvertime } = state;
@@ -151,19 +204,29 @@ export async function analyzeSource(state, profile, logger) {
   if (!row && !otRow && direct?.reason === null) return direct;
   let detected = readMonth(words) || month;
   return withOCR(logger, async (worker) => {
-    if (row) {
+    const readSelection = async (area, layout) => {
       detected ||= readMonth(await readWords(worker, canvas));
       if (!validMonth(detected)) return { month: '', days: {}, reason: 'noMonth' };
       const count = dayCount(detected);
       if (profile.codes.every(({ code }) => /^[\x20-\x7e]+$/.test(code))) await worker.reinitialize('eng');
-      const main = await selectedRow(worker, canvas, row, count, profile.codes);
-      const overtime = otRow ? await selectedRow(worker, canvas, otRow, count) : null;
+      const { cells: main, evidence } = await selectedRow(worker, canvas, area, count, profile.codes, layout);
+      const overtime = otRow ? (await selectedRow(worker, canvas, otRow, count)).cells : null;
       const days = mapCells(main, overtime, profile.codes, numericOvertime);
-      return { month: detected, days, reason: Object.keys(days).length ? null : 'noCodes' };
-    }
+      return { month: detected, days, evidence, reason: Object.keys(days).length ? null : 'noCodes', layout };
+    };
+    if (row) return readSelection(row, state.layout);
     const raw = await readWords(worker, canvas);
     const plain = parse(raw, detected);
     let result = direct?.reason === null ? direct : plain;
+    if (result.reason && result.month && !otRow) {
+      const layout = detectPhotoLayout(canvas, raw, dayCount(result.month));
+      if (layout) {
+        detected = result.month;
+        const area = layout.acrossTable && await findPhotoEmployee(worker, canvas, layout, raw, profile.employee);
+        if (area) return readSelection(area, layout);
+        result = { ...result, reason: 'noEmployee', layout };
+      }
+    }
     if (result.reason && !otRow) {
       const grid = detectGrid(canvas);
       if (grid) {
@@ -189,7 +252,7 @@ export async function analyzeSource(state, profile, logger) {
       }
     }
     if (!result.reason && otRow) {
-      const amount = await selectedRow(worker, canvas, otRow, dayCount(result.month));
+      const { cells: amount } = await selectedRow(worker, canvas, otRow, dayCount(result.month));
       const overtime = mapCells(amount.map(() => ({ text: '', confidence: null })), amount, profile.codes, numericOvertime);
       for (const day of Object.values(result.days)) {
         day.overtime = null;
