@@ -36,7 +36,9 @@ function pdfFixture() {
   return Buffer.from(text);
 }
 async function imageFixture(page) {
-  const uri = await page.evaluate((rows) => {
+  const uri = await page.evaluate(async (rows) => {
+    const font = await new FontFace('Fixture Sans', 'url(./vendor/pdf/standard_fonts/LiberationSans-Regular.ttf)').load();
+    document.fonts.add(font);
     const canvas = document.createElement('canvas');
     canvas.width = 2048;
     canvas.height = 760;
@@ -49,8 +51,10 @@ async function imageFixture(page) {
     for (let x = 132; x <= 977; x += 27) { ctx.beginPath(); ctx.moveTo(x,81); ctx.lineTo(x,220); ctx.stroke(); }
     ctx.fillStyle = '#171717';
     for (const [word,x,y,size] of rows.flat()) {
-      ctx.font = `${size}px Arial`;
-      ctx.fillText(word, x, 380-y);
+      const isDay = x >= 141 && y < 300;
+      ctx.font = `${isDay && y !== 278 ? Math.max(size, 17) : size}px "Fixture Sans"`;
+      ctx.textAlign = isDay ? 'center' : 'left';
+      ctx.fillText(word, isDay ? x + 4.5 : x, 380-y);
     }
     return canvas.toDataURL('image/png').split(',')[1];
   }, rows);
