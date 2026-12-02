@@ -132,7 +132,10 @@ async function selectedRow(worker, source, area, size, codes) {
       const width = selected.width / size;
       for (let i = 0; i < size; i++) {
         if (!filled[i] || findCode(codes, cells[i].text)) continue;
-        const code = match(selected, i * width, width);
+        const text = cells[i].text;
+        // A clipped printed 8 can be read as an uppercase B or R.
+        const confusedEight = /^[BR][a-z]$/.test(text) ? findCode(codes, '8' + text[1]) : null;
+        const code = confusedEight?.code ?? match(selected, i * width, width);
         if (code) cells[i] = { text: code, confidence: null, suggested: true };
       }
     }
