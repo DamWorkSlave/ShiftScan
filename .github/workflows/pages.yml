@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -19,8 +19,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm install --no-save --package-lock=false playwright-core@1.56.1
-      - run: npx playwright-core install --with-deps chromium
-      - run: npm run test:browser
+      - run: SHIFTSCAN_BROWSER="$(command -v google-chrome)" npm run test:browser
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
