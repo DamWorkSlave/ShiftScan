@@ -298,6 +298,10 @@ const actions = {
   resetDoc: () => { resetSource(scanner); render(); },
   page: (step) => scannerWork(() => loadPage(scanner, scanner.pageIndex + Number(step)), 'loading'),
   pickRegion: (kind) => { scanner.pick = kind; scanner.points = []; render(); },
+  recoverRow: () => {
+    actions.pickRegion('row');
+    app.querySelector('#previewViewport').scrollIntoView({ block: 'center' });
+  },
   cancelPick: () => { scanner.pick = ''; scanner.points = []; render(); },
   analyze: runAnalysis,
   update: () => {

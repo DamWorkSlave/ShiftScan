@@ -1,6 +1,8 @@
 import { dayCount, findCode, validMonth } from './model.js';
 import { parseRoster, detectMonth, rowsFromWords, mapCells } from './parser.js';
-import { canvasOf, enhance, imageCanvas, region, rectify, detectGrid, rotate } from './image.js';
+import { canvasOf, enhance, imageCanvas, rectify, detectGrid, rotate } from './image.js';
+import { straightenRow } from './row-image.js';
+import { printedCodeMatcher } from './printed-codes.js';
 import { openPDF, pdfPage, readWords, withOCR } from './document.js';
 
 export function scannerState() {
@@ -46,7 +48,7 @@ export function resetSource(state) {
 export function pickPoint(state, point) {
   state.points.push(point);
   const { pick, points, canvas } = state;
-  if (points.length !== (pick === 'crop' ? 4 : 2)) return;
+  if (points.length !== 4) return;
   try {
     if (pick === 'crop') {
       state.canvas = rectify(canvas, points);
@@ -54,7 +56,8 @@ export function pickPoint(state, point) {
       state.row = state.otRow = null;
       state.zoom = 100;
     } else {
-      const sample = region(canvas, ...points);
+      const sample = rectify(canvas, points);
+      if (sample.height < 6 || sample.width < 40) throw Error('badCrop');
       sample.width = sample.height = 1;
       state[pick] = points;
     }
@@ -68,7 +71,7 @@ function readMonth(words) {
   return detectMonth(text);
 }
 async function selectedRow(worker, source, area, size, codes) {
-  const selected = region(source, ...area);
+  const selected = straightenRow(source, area, size);
   const cleaned = enhance(selected);
   const columns = 8, tileWidth = 110, tileHeight = 90;
   const montage = canvasOf(columns * tileWidth, Math.ceil(size / columns) * tileHeight);
@@ -81,12 +84,12 @@ async function selectedRow(worker, source, area, size, codes) {
     ctx.fillRect(0, 0, montage.width, montage.height);
     ctx.imageSmoothingEnabled = false;
     const cellWidth = cleaned.width / size;
-    const cropWidth = cellWidth * .90, cropHeight = cleaned.height * .90;
+    const cropWidth = cellWidth, cropHeight = cleaned.height * .90;
     const scale = Math.min(77 / cropWidth, 59 / cropHeight);
     for (let i = 0; i < size; i++) {
       const x = i % columns * tileWidth;
       const y = Math.floor(i / columns) * tileHeight;
-      ctx.drawImage(cleaned, i * cellWidth + cellWidth * .05, cleaned.height * .05, cropWidth, cropHeight,
+      ctx.drawImage(cleaned, i * cellWidth, cleaned.height * .05, cropWidth, cropHeight,
         x + (tileWidth - cropWidth * scale) / 2, y + (tileHeight - cropHeight * scale) / 2, cropWidth * scale, cropHeight * scale);
       const pixels = ctx.getImageData(x, y, tileWidth, tileHeight).data;
       let black = 0;
@@ -110,6 +113,27 @@ async function selectedRow(worker, source, area, size, codes) {
       if (candidates.length === 1 && findCode(codes, candidates[0].text) &&
           (!findCode(codes, cells[i].text) || candidates[0].confidence > cells[i].confidence)) {
         cells[i] = { text: candidates[0].text, confidence: Math.round(candidates[0].confidence) };
+      }
+    }
+    // A restricted alphabet can recover clipped printed codes. Treat these
+    // readings as suggestions even when the OCR engine reports high confidence.
+    const whitelist = codes?.length && codes.every(({ code }) => /^[a-z\d]+$/i.test(code))
+      ? [...new Set(codes.flatMap(({ code }) => [...code.toLowerCase(), ...code.toUpperCase()]))].join('') : '';
+    if (whitelist) for (let i = 0; i < size; i++) {
+      if (!filled[i] || findCode(codes, cells[i].text)) continue;
+      tileContext.drawImage(montage, i % columns * tileWidth, Math.floor(i / columns) * tileHeight, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight);
+      const candidates = await readWords(worker, tile, { mode: '8', prepared: true, whitelist });
+      if (candidates.length === 1 && candidates[0].confidence >= 18 && findCode(codes, candidates[0].text)) {
+        cells[i] = { text: candidates[0].text, confidence: Math.round(candidates[0].confidence), suggested: true };
+      }
+    }
+    if (codes) {
+      const match = printedCodeMatcher(codes);
+      const width = selected.width / size;
+      for (let i = 0; i < size; i++) {
+        if (!filled[i] || findCode(codes, cells[i].text)) continue;
+        const code = match(selected, i * width, width);
+        if (code) cells[i] = { text: code, confidence: null, suggested: true };
       }
     }
     return cells;

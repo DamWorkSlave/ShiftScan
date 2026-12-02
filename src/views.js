@@ -95,10 +95,10 @@ export function scannerView(state, data, t) {
       <div id="previewViewport" class="preview-viewport"><div id="preview" class="preview ${pick ? 'picking' : ''}" style="width:${state.zoom}%"><div id="imageMount"></div>
         <div class="overlay">${points.map(([x, y]) => `<i style="left:${x * 100}%;top:${y * 100}%"></i>`).join('')}
         ${[[row, 'main'], [otRow, 'overtime']].filter(([area]) => area).map(([area, style]) => {
-          const [[x, y], [a, b]] = area;
-          return `<span class="region ${style}" style="left:${Math.min(x,a) * 100}%;top:${Math.min(y,b) * 100}%;width:${Math.abs(x-a)*100}%;height:${Math.abs(y-b)*100}%"></span>`;
+          const vertices = area.map(([x, y]) => `${x * 100},${y * 100}`).join(' ');
+          return `<svg class="row-outline ${style}" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="${vertices}" vector-effect="non-scaling-stroke"/></svg>`;
         }).join('')}</div></div></div>
-        ${pick ? `<p class="hint" role="status">${pick === 'crop' ? t.cropHelp : t.rowHelp} (${points.length}/${pick === 'crop' ? 4 : 2})</p>` : ''}
+        ${pick ? `<p class="hint" role="status">${pick === 'crop' ? t.cropHelp : t.rowHelp} (${points.length}/4)</p>` : ''}
         <div class="actions import-actions">
         ${pick ? button(t.pickCancel, 'cancelPick', '', 'secondary') :
           button(t.rotate, 'rotate', '', 'secondary', '', busy) + button(t.crop, 'pickRegion', '', 'secondary', 'crop', busy) +
@@ -112,7 +112,8 @@ export function scannerView(state, data, t) {
       <fieldset${busy ? ' disabled' : ''}>${setup}
       <label class="check"><input name="numericOvertime" type="checkbox"${numericOvertime ? ' checked' : ''}><span>${t.otPolicy}</span></label>
       <p class="hint">${t.otHelp}</p></fieldset>
-      ${error ? `<p class="error" role="alert">${t[error] || t.ocrUnavailable}</p>` : ''}
+      ${error ? `<p class="error" role="alert">${t[error] || t.ocrUnavailable}</p>
+        ${canvas && !pick && ['noHeader','noEmployee','ambiguousEmployee','noCodes'].includes(error) ? button(t.row, 'recoverRow', '', 'secondary wide') : ''}` : ''}
       ${busy ? `<div class="progress" role="status"><progress max="1"${progress > 0 ? ` value="${progress}"` : ''}></progress><p>${busy === 'loading' ? t.loading : t.progress}</p></div>` : button(t.analyze, 'analyze', 'scanner', 'primary wide', '', !canvas || Boolean(pick))}
     </aside></div>`;
 }

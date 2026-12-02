@@ -35,6 +35,9 @@ await Promise.all(packages.map(async ([name, url, hash]) => {
 await rm(staging, { recursive: true, force: true });
 await mkdir(staging, { recursive: true });
 await cp(resolve('src'), staging, { recursive: true });
+for (const path of ['vendor/licenses', 'vendor/ocr/lang', 'vendor/pdf']) {
+  await mkdir(resolve(staging, path), { recursive: true });
+}
 const copy = (from, to) => cp(resolve(cache, from), resolve(staging, 'vendor', to), { recursive: true });
 await Promise.all([
   copy('ocr/dist/tesseract.min.js', 'ocr/tesseract.min.js'),

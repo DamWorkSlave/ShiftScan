@@ -36,6 +36,9 @@ test('assigns codes to the exact employee and dates, and retains uncertainty', (
   assert.equal(parseRoster(make(), options).days[2].state, 'uncertain');
   const lowConfidence = make().map((entry) => entry.text === '1.5' ? { ...entry, confidence: 60 } : entry);
   assert.equal(parseRoster(lowConfidence, { ...options, numericOvertime: true }).days[2].overtime, null);
+  const suggestion = mapCells([{ text: '8a', confidence: null, suggested: true }], null, DEFAULT_CODES)[1];
+  assert.equal(suggestion.code, '8a');
+  assert.equal(suggestion.state, 'uncertain');
 });
 test('handles leap months, missing headers, exact ID matching, duplicates and manual row selection', () => {
   assert.equal(parseRoster(make('February 2028', 29), options).days[29].code, '8e');

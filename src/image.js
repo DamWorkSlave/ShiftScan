@@ -28,7 +28,7 @@ function polygon(points) {
   return points.every(([x, y], i) => {
     const [a, b] = points[(i + 1) % 4];
     const [c, d] = points[(i + 2) % 4];
-    return (a - x) * (d - b) - (b - y) * (c - a) > .005;
+    return (a - x) * (d - b) - (b - y) * (c - a) > .00015;
   });
 }
 export function rectify(source, points) {
@@ -164,12 +164,4 @@ export function enhance(source, removeRules = true) {
   }
   context.putImageData(image, 0, 0);
   return canvas;
-}
-export function region(source, first, last) {
-  const [left, right] = [first[0], last[0]].map((x) => x * source.width).sort((a, b) => a - b);
-  const [top, bottom] = [first[1], last[1]].map((y) => y * source.height).sort((a, b) => a - b);
-  if (right - left < 40 || bottom - top < 6) throw Error('badCrop');
-  const result = canvasOf(right - left, bottom - top);
-  result.getContext('2d').drawImage(source, left, top, right - left, bottom - top, 0, 0, result.width, result.height);
-  return result;
 }

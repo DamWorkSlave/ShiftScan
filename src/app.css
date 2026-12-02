@@ -134,8 +134,8 @@ main { max-width: 1180px; margin: auto; padding: 34px max(24px, env(safe-area-in
 .preview.picking { cursor: crosshair; }
 .overlay { position: absolute; inset: 0; pointer-events: none; }
 .overlay i { position: absolute; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: #464eff; transform: translate(-50%, -50%); }
-.overlay .region { position: absolute; border: 2px solid #555dff; background: #676cff2e; }
-.overlay .region.overtime { border-color: #b94b12; background: #b94b122e; }
+.overlay .row-outline { position: absolute; inset: 0; stroke: #555dff; stroke-width: 2px; fill: #676cff2e; }
+.overlay .row-outline.overtime { stroke: #b94b12; fill: #b94b122e; }
 .hint { font-size: .88rem; }
 .error { color: var(--uncertain); }
 .pages { justify-content: center; }

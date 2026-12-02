@@ -87,12 +87,12 @@ function cellValues(row, header) {
 export function mapCells(main, overtime, codes, numericOvertime = false) {
   const days = {};
   for (let i = 0; i < main.length; i++) {
-    const { text, confidence } = main[i];
+    const { text, confidence, suggested } = main[i];
     const ot = overtime?.[i];
     const otRaw = ot?.text ?? '';
     const mapped = findCode(codes, text);
     if (!mapped && MARKERS.has(text) && MARKERS.has(otRaw)) continue;
-    const day = mapped ? asDay(mapped, confidence === null || confidence >= 75 ? 'review' : 'uncertain', confidence) : uncertainDay(text, confidence);
+    const day = mapped ? asDay(mapped, !suggested && (confidence === null || confidence >= 75) ? 'review' : 'uncertain', confidence) : uncertainDay(text, confidence);
     if (!MARKERS.has(otRaw)) {
       day.otRaw = otRaw;
       const amount = token(otRaw).replace(',', '.');

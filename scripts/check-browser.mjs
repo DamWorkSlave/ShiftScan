@@ -155,7 +155,9 @@ try {
   await action('pickRegion', 'row').click();
   const preview = page.locator('#preview');
   const bounds = await preview.boundingBox();
-  for (const [x, y] of [[132, 112], [969, 145]]) await preview.click({ position: { x: x / 1024 * bounds.width, y: y / 380 * bounds.height } });
+  for (const [x, y] of [[132, 109], [969, 109], [969, 146], [132, 146]]) {
+    await preview.click({ position: { x: x / 1024 * bounds.width, y: y / 380 * bounds.height } });
+  }
   await action('analyze').click();
   await page.getByRole('heading', { name: 'Review the roster' }).waitFor({ timeout: 30000 });
   assert.match(await row(2).innerText(), /8a/);

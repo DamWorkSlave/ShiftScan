@@ -49,17 +49,27 @@ function getTesseract() {
 }
 export async function withOCR(logger, run, lang = 'tha+eng') {
   const { createWorker } = await getTesseract();
-  const worker = await createWorker(lang, 1, {
+  let startupTimer;
+  let failStartup;
+  const unavailable = new Promise((_, reject) => {
+    failStartup = () => reject(Error('ocrUnavailable'));
+    startupTimer = setTimeout(failStartup, 30000);
+  });
+  const ready = createWorker(lang, 1, {
     workerPath: vendor('ocr/worker.min.js'), corePath: vendor('ocr/core/'),
     langPath: vendor('ocr/lang/'), workerBlobURL: false, cacheMethod: 'none', logger,
-    errorHandler: (error) => console.error('OCR engine:', String(error)),
+    errorHandler: () => failStartup(),
   });
+  let worker;
+  try { worker = await Promise.race([ready, unavailable]); }
+  catch (error) { void ready.then((lateWorker) => lateWorker.terminate(), () => {}); throw error; }
+  finally { clearTimeout(startupTimer); }
   try { return await run(worker); } finally { await worker.terminate(); }
 }
-export async function readWords(worker, source, { mode = '11', prepared = false } = {}) {
+export async function readWords(worker, source, { mode = '11', prepared = false, whitelist = '' } = {}) {
   const canvas = prepared ? source : enhance(source);
   try {
-    await worker.setParameters({ tessedit_pageseg_mode: mode, preserve_interword_spaces: '1' });
+    await worker.setParameters({ tessedit_pageseg_mode: mode, preserve_interword_spaces: '1', tessedit_char_whitelist: whitelist });
     const { data } = await worker.recognize(canvas, {}, { blocks: true, text: false });
     const sx = source.width / canvas.width, sy = source.height / canvas.height;
     return (data.blocks ?? []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines).flatMap((l) => l.words)
