@@ -1,23 +1,44 @@
 // Local-only persistence in IndexedDB. Nothing leaves the device.
 import { DEFAULT_CODES } from './codes.js';
 
-const DB_NAME = 'shiftscan';
-const DB_VERSION = 1;
+// Own database name: an earlier app on the same site used "shiftscan" with a
+// different layout, which must not be reused (or deleted) here.
+const DB_NAME = 'shiftscan-app';
 const STORES = ['kv', 'schedules'];
 let dbPromise = null;
 
+function createMissing(db) {
+  if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+  if (!db.objectStoreNames.contains('schedules')) db.createObjectStore('schedules', { keyPath: 'id' });
+}
+
+function openAt(version) {
+  return new Promise((resolve, reject) => {
+    const req = version ? indexedDB.open(DB_NAME, version) : indexedDB.open(DB_NAME);
+    req.onupgradeneeded = () => createMissing(req.result);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('Close other ShiftScan tabs and reload.'));
+  });
+}
+
+/** Open the database at whatever version exists, adding any missing stores. */
+async function openRobust() {
+  let db = await openAt(0);
+  if (STORES.every((s) => db.objectStoreNames.contains(s))) return db;
+  const next = db.version + 1;
+  db.close();
+  db = await openAt(next);
+  return db;
+}
+
 function openDb() {
   if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
-        if (!db.objectStoreNames.contains('schedules')) db.createObjectStore('schedules', { keyPath: 'id' });
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+    dbPromise = openRobust().then((db) => {
+      db.onversionchange = () => { db.close(); dbPromise = null; };
+      return db;
     });
+    dbPromise.catch(() => { dbPromise = null; });
   }
   return dbPromise;
 }

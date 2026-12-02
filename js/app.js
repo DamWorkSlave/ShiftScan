@@ -8,7 +8,7 @@ import { scheduleToIcs, buildIcs, shareOrDownload } from './ics-export.js';
 import { renderScan, resetScan } from './scanner.js';
 import { encodeVector } from './glyph-classifier.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 
 export const state = {
   profile: null,
