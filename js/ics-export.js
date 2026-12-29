@@ -73,6 +73,7 @@ export function eventsForDay(iso, entry, codes, opts = {}) {
     const desc = [
       `${t.start} - ${t.end}`,
       `${opts.labels?.duration ?? 'Duration'}: ${hours} h`,
+      entry?.note ? `${opts.labels?.note ?? 'Note'}: ${entry.note}` : null,
       t.breakMin ? `${opts.labels?.break ?? 'Break'}: ${t.breakMin} min` : null,
       opts.department ? `${opts.labels?.department ?? 'Department'}: ${opts.department}` : null,
       'ShiftScan',

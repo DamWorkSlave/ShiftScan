@@ -12,26 +12,47 @@ function loadScript() {
       const s = document.createElement('script');
       s.src = BASE + 'tesseract.min.js';
       s.onload = resolve;
-      s.onerror = () => reject(new Error('OCR library failed to load'));
+      s.onerror = () => { scriptPromise = null; s.remove(); reject(new Error('OCR library failed to load')); };
       document.head.appendChild(s);
     });
   }
   return scriptPromise;
 }
 
-/** Get (or create) a worker for a language: 'eng' or 'tha'. */
+const LOAD_TIMEOUT_MS = 45000;
+const ATTEMPTS = 4;
+
+/** One attempt: rejects on a load error or timeout instead of hanging forever. */
+function startWorker(lang) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('OCR engine load timeout')), LOAD_TIMEOUT_MS);
+    const fail = (e) => { clearTimeout(timer); reject(e instanceof Error ? e : new Error(String(e?.message || e))); };
+    window.Tesseract.createWorker(lang, 1, {
+      workerPath: BASE + 'worker.min.js',
+      corePath: BASE + 'core',
+      langPath: BASE + 'lang',
+      gzip: true,
+      cacheMethod: 'none', // the service worker already caches the files
+      errorHandler: fail,
+    }).then((w) => { clearTimeout(timer); resolve(w); }, fail);
+  });
+}
+
+/** Get (or create) a worker for a language: 'eng' or 'tha'. Retries failed loads. */
 export async function getWorker(lang = 'eng') {
   if (!workers[lang]) {
     workers[lang] = (async () => {
       await loadScript();
-      return window.Tesseract.createWorker(lang, 1, {
-        workerPath: BASE + 'worker.min.js',
-        corePath: BASE + 'core',
-        langPath: BASE + 'lang',
-        gzip: true,
-        cacheMethod: 'none', // the service worker already caches the files
-      });
+      for (let i = 1; ; i++) {
+        try {
+          return await startWorker(lang);
+        } catch (e) {
+          if (i >= ATTEMPTS) throw e;
+          await new Promise((r) => setTimeout(r, 400 * i));
+        }
+      }
     })();
+    workers[lang].catch(() => { delete workers[lang]; });
   }
   return workers[lang];
 }

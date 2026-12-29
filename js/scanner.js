@@ -266,7 +266,7 @@ function onResult(r) {
   const draft = emptySchedule(r.year, r.month, r.kind === 'text' ? 'pdf' : 'scan');
   Object.assign(draft.days, cellsToDays(r.cells, state.codes, r.year, r.month));
   scan.vectors = new Map();
-  for (const c of r.cells) if (c.vec) scan.vectors.set(`${D.isoDate(r.year, r.month, c.day)}|${c.slot}`, c.vec);
+  for (const c of r.cells) if (c.vec) scan.vectors.set(`${D.isoDate(r.year, r.month, c.day)}|${c.boxed ? 'ot' : c.slot}`, c.vec);
   state.draft = draft;
   scan.step = 'review';
   render();
@@ -339,14 +339,16 @@ function renderReview(v) {
     const unc = entryUncertain(e);
     const st = dayStatus({ ...e, confirmed: !unc }, state.codes);
     const conf = e.score !== undefined && e.kind !== 'empty' ? `${Math.round(e.score)}%` : '';
+    const otOnly = !unc && ['rest', 'empty'].includes(st) && e.ot && (e.ot.code || e.ot.start);
+    const times = entryTimes(otOnly ? { kind: e.ot.code ? 'shift' : 'custom', ...e.ot } : e);
     const otTxt = e.ot && (e.ot.code || e.ot.start) ? `${esc(e.ot.code || '⌚')}${e.ot.uncertain && !e.confirmed ? '?' : ''}` : '';
-    const stateTxt = unc ? `<span class="state-icon" style="color:var(--c-error)">? ${t('status.error')}</span>` : `<span class="state-icon" style="color:var(--c-${st})">${t('status.' + st)}</span>`;
+    const stateTxt = otOnly ? '<span class="state-icon" style="color:var(--c-long)">OT</span>' : unc ? `<span class="state-icon" style="color:var(--c-error)">? ${t('status.error')}</span>` : `<span class="state-icon" style="color:var(--c-${st})">${t('status.' + st)}</span>`;
     return `<tr class="${unc ? 'uncertain' : ''}">
       <td style="white-space:nowrap">${esc(shortDate(iso))}</td>
       <td>${e.thumb ? `<img src="${e.thumb}" alt="">` : ''}</td>
-      <td><button class="cellbtn" data-edit="${iso}" aria-label="${esc(shortDate(iso))}">${esc(entryLabel({ ...e, confirmed: !unc }))}</button></td>
-      <td class="muted" style="font-size:13px">${esc(entryTimes(e))}</td>
-      <td>${otTxt}</td>
+      <td><button class="cellbtn" data-edit="${iso}" aria-label="${esc(shortDate(iso))}">${esc(otOnly ? e.ot.code || '⌚' : entryLabel({ ...e, confirmed: !unc }))}</button></td>
+      <td class="muted" style="font-size:13px">${esc(times)}</td>
+      <td>${otTxt}${e.note ? `<div class="muted" style="font-size:12px">${esc(e.note)}</div>` : ''}</td>
       <td style="font-size:13px">${stateTxt}${conf ? `<div class="muted">${conf}</div>` : ''}</td>
     </tr>`;
   }).join('');

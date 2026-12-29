@@ -15,6 +15,7 @@ export const DEFAULT_CODES = [
   { code: '8a', start: '08:00', end: '16:30', breakMin: 0, type: 'normal', color: '#0A84FF' },
   { code: '8b', start: '08:00', end: '20:30', breakMin: 0, type: 'long', color: '#FF7A00' },
   { code: '8e', start: '08:00', end: '18:30', breakMin: 0, type: 'other', color: '#AF52DE' },
+  { code: 'X', start: '', end: '', breakMin: 0, type: 'rest', color: '#34C759' },
 ];
 
 export const TYPE_COLORS = { normal: '#0A84FF', long: '#FF9500', other: '#AF52DE', rest: '#34C759' };
@@ -45,6 +46,12 @@ function charScore(expected, got) {
   if (expected.toLowerCase() === got.toLowerCase()) return 0.95;
   if ((CONFUSION[expected] || []).includes(got)) return 0.6;
   return 0;
+}
+
+/** Add codes introduced by newer rosters to a list saved by an older version. */
+export function upgradeCodes(codes) {
+  if (findCode(codes, 'X')) return codes;
+  return [...codes, { ...DEFAULT_CODES.find((c) => c.code === 'X') }];
 }
 
 /** Similarity between a known code and OCR text (0..1). */

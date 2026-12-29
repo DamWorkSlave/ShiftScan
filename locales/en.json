@@ -30,7 +30,7 @@
   "stat.long": "Long days",
   "stat.span": "Planned presence",
   "stat.workedHours": "Worked (breaks deducted)",
-  "stat.ot": "Overtime (OT rows)",
+  "stat.ot": "Overtime (OT)",
 
   "day.title": "Edit day",
   "day.shift": "Shift",
@@ -41,6 +41,8 @@
   "day.end": "End",
   "day.break": "Break (min)",
   "day.ot": "Overtime (OT)",
+  "day.note": "Note",
+  "day.noteHint": "“ot3.5” counts 3.5 h of this shift as overtime.",
   "day.otNone": "None",
   "day.save": "Save",
   "day.cancel": "Cancel",

@@ -1,5 +1,5 @@
 // Local-only persistence in IndexedDB. Nothing leaves the device.
-import { DEFAULT_CODES } from './codes.js';
+import { DEFAULT_CODES, upgradeCodes } from './codes.js';
 
 // Own database name: an earlier app on the same site used "shiftscan" with a
 // different layout, which must not be reused (or deleted) here.
@@ -79,10 +79,17 @@ export async function loadState() {
   const [profile, settings, codes, learned] = await Promise.all([
     kvGet('profile', null), kvGet('settings', null), kvGet('codes', null), kvGet('learned', []),
   ]);
+  let codeList = codes || DEFAULT_CODES.map((c) => ({ ...c }));
+  // Once only, so that a user who deletes the new code keeps it deleted.
+  if (codes && !(await kvGet('codesV2', false))) {
+    codeList = upgradeCodes(codes);
+    await kvSet('codes', codeList);
+  }
+  await kvSet('codesV2', true);
   return {
     profile: { ...DEFAULT_PROFILE, ...(profile || {}) },
     settings: { ...DEFAULT_SETTINGS, ...(settings || {}) },
-    codes: codes || DEFAULT_CODES.map((c) => ({ ...c })),
+    codes: codeList,
     learned: learned || [],
     hasProfile: !!profile,
   };

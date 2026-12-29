@@ -5,6 +5,7 @@ import * as IP from './image-processing.js';
 import { recognize } from './ocr.js';
 import { matchCode, normalizeCode } from './codes.js';
 import { daysInMonth, findThaiMonth, findYear } from './dates.js';
+import { grayCell, cellInk, readCells, readNote } from './gray-matcher.js';
 import { vectorFromCanvas, renderTemplates, classify } from './glyph-classifier.js';
 
 export const UNCERTAIN_SCORE = 70;
@@ -54,7 +55,7 @@ export function looksLikeOT(text) {
 /** Chars allowed when reading a cell: those used by configured codes. */
 export function cellWhitelist(codes) {
   const set = new Set();
-  for (const c of codes) for (const ch of normalizeCode(c.code)) set.add(ch);
+  for (const c of codes) for (const ch of normalizeCode(c.code) + String(c.code || '')) set.add(ch);
   return [...set].join('');
 }
 
@@ -62,6 +63,46 @@ export function cellWhitelist(codes) {
 export function cellFromMatch(day, slot, match, extra = {}) {
   const uncertain = !match.code || match.ambiguous || match.score < UNCERTAIN_SCORE;
   return { day, slot, blank: false, code: match.code, raw: match.raw, score: match.score, uncertain, ...extra };
+}
+
+/** Remarks printed in the OT row that are not shift codes: "supply", "ot3.5"... */
+export function parseNote(text) {
+  const s = String(text || '').trim().toLowerCase().replace(/\s+/g, '');
+  const ot = /^[o0]t?[t17l]?(\d)[.,:]?(\d)?$/.exec(s);
+  if (/^[o0]t/.test(s) && ot) return `ot${ot[1]}${ot[2] ? '.' + ot[2] : ''}`;
+  if (s.length >= 5 && s.length <= 8 && editDistance(s, 'supply') <= 2) return 'supply';
+  return null;
+}
+
+/**
+ * Which cells of a row are framed (= overtime shift)? Compares each cell's ruling
+ * with the plain cells of the same row. Returns [{ boxed, sure }].
+ */
+export function classifyFrames(frames) {
+  const base = (key) => {
+    const s = frames.map((f) => f[key]).sort((a, b) => a - b);
+    return s[Math.floor(s.length * 0.35)] || 1;
+  };
+  const bh = base('h'), bv = base('v');
+  return frames.map((f) => {
+    const rh = f.h / bh, rv = f.v / bv;
+    const score = (rh + rv) / 2;
+    const boxed = rh > 1.25 && score > 1.3;
+    return { boxed, sure: boxed ? rh > 1.4 && rv > 1.2 : !(rh > 1.25 && rv > 1.15), rh, rv };
+  });
+}
+
+/**
+ * 0..100 confidence for a grayscale match. A runner-up code that wins no cell at all
+ * in these rows is weak evidence against the reading, so its margin counts double.
+ */
+export function grayScore(ranked, winners) {
+  const [top, second] = ranked;
+  if (!top) return 0;
+  const gap = top.score - (second?.score ?? 0);
+  const margin = second && !winners.has(second.code) ? gap * 2 : gap;
+  const base = Math.max(0, Math.min(1, (top.score - 0.6) / 0.25));
+  return Math.round(100 * base * (0.5 + 0.5 * Math.max(0, Math.min(1, margin / 0.06))));
 }
 
 /** Map a template similarity (-1..1) and its margin over the runner-up to 0..100. */
@@ -75,7 +116,8 @@ export function shapeScore(sim, margin) {
 async function detectMonthYear(src, quad, progress) {
   const top = Math.min(quad[0].y, quad[1].y);
   const sz = IP.quadSize(quad);
-  const h = Math.min(top, sz.h * 0.35);
+  // Some layouts print the title well above the table (summary strip in between).
+  const h = Math.min(top, sz.h * 0.9);
   if (h < 10) return {};
   const x0 = Math.max(0, Math.min(quad[0].x, quad[3].x));
   const w = Math.min(src.width - x0, sz.w);
@@ -93,12 +135,12 @@ async function detectMonthYear(src, quad, progress) {
  * Locate the grid of a (perspective-corrected) table.
  * Returns geometry used both for reading and for the debug overlay.
  */
-export function detectGrid(warped, days, forcedStart = null) {
+export function detectGrid(warped, days, forcedStart = null, uneven = false) {
   const { gray, w, h } = IP.toGray(warped);
   const bin = IP.adaptiveThreshold(gray, w, h, 31, 12);
   const xs = IP.findVerticalLines(bin, w, h);
   if (xs.length < days + 2) return { ok: false, reason: 'columns', xs };
-  const pick = IP.pickDayColumns(xs, days, forcedStart);
+  const pick = uneven ? IP.columnsFrom(xs, forcedStart, days) : IP.pickDayColumns(xs, days, forcedStart);
   if (!pick || pick.score > (forcedStart === null ? 0.3 : 0.5)) return { ok: false, reason: 'columns', xs };
 
   const dayStripsRaw = pick.columns.map(([a, b]) => IP.findHorizontalLinesInStrip(bin, w, h, Math.round(a + 2), Math.round(b - 2)));
@@ -136,7 +178,47 @@ export function detectGrid(warped, days, forcedStart = null) {
   let idLines = null;
   if (idCol) idLines = clean(IP.findHorizontalLinesInStrip(bin, w, h, Math.round(idCol[0] + 2), Math.round(idCol[1] - 2)));
 
-  return { ok: true, w, h, xs, days: pick.columns, dayRows, rowH, labelCol, labelRows, idCol, idLines, before: pick.before, start: pick.start, gapCount: pick.gapCount };
+  return { ok: true, w, h, xs, days: pick.columns, dayRows, rowH, labelCol, labelRows, idCol, idLines, before: pick.before, start: pick.start, gapCount: pick.gapCount, score: pick.score };
+}
+
+/**
+ * Layouts whose day columns have different widths: read the number printed at the
+ * top of every column and deduce which column is day 1. Returns null when the
+ * numbers do not agree (e.g. a missed line), rather than risk shifted dates.
+ */
+export async function findUnevenStart(warped, xs, days) {
+  const { gray, w, h } = IP.toGray(warped);
+  const bin = IP.adaptiveThreshold(gray, w, h, 31, 12);
+  const gapCount = xs.length - 1;
+  if (gapCount < days + 1) return null;
+  const strips = [];
+  for (let i = 0; i < gapCount; i++) strips.push(IP.findHorizontalLinesInStrip(bin, w, h, Math.round(xs[i] + 2), Math.round(xs[i + 1] - 2)));
+  const rowH = IP.estimateRowHeight(strips, h);
+  const votes = new Map();
+  let read = 0;
+  for (let i = 0; i < gapCount; i++) {
+    if (xs[i + 1] - xs[i] > rowH * 2.6) continue; // name / phone columns
+    const lines = IP.resolveConflicts(strips[i], rowH * 0.6).map((l) => l.pos);
+    for (let k = 0; k < Math.min(3, lines.length - 1); k++) {
+      const y0 = lines[k], y1 = lines[k + 1];
+      if (y1 - y0 < rowH * 0.6 || y1 - y0 > rowH * 2.5) continue;
+      const cell = IP.crop(warped, xs[i] + 3, y0 + 3, xs[i + 1] - xs[i] - 6, y1 - y0 - 6);
+      const prep = IP.prepareCell(cell);
+      if (prep.blank) continue;
+      const r = await recognize(prep.canvas, { psm: 7, whitelist: '0123456789' });
+      const num = /^\d{1,2}$/.test(r.text) ? Number(r.text) : 0;
+      if (!num || num > days || r.confidence < 50) continue;
+      read++;
+      const s = i - (num - 1);
+      votes.set(s, (votes.get(s) || 0) + 1);
+    }
+  }
+  const ranked = [...votes].sort((a, b) => b[1] - a[1]);
+  if (!ranked.length) return null;
+  const [start, n] = ranked[0];
+  const second = ranked[1]?.[1] || 0;
+  if (n < days * 0.4 || second > n * 0.25 || start < 1 || start + days > gapCount) return null;
+  return start;
 }
 
 /**
@@ -239,7 +321,16 @@ export async function analyzeImage(src, opts) {
 
   progress('grid');
   let grid = detectGrid(warped, days);
-  if (grid.ok) {
+  let uneven = false;
+  if (grid.xs && (!grid.ok || grid.score > 0.12)) {
+    progress('header');
+    const start = await findUnevenStart(warped, grid.xs, days);
+    if (start !== null) {
+      const g2 = detectGrid(warped, days, start, true);
+      if (g2.ok) { grid = g2; uneven = true; }
+    }
+  }
+  if (grid.ok && !uneven) {
     progress('header');
     const shift = await headerShift(warped, grid);
     if (shift !== 0) {
@@ -328,18 +419,25 @@ export async function analyzeImage(src, opts) {
 
   // Read every cell of those rows: shape templates first, Tesseract as a second opinion.
   const whitelist = cellWhitelist(opts.codes);
-  const fontTemplates = renderTemplates(opts.codes.filter((c) => c.type !== 'rest'));
+  const fontTemplates = renderTemplates(opts.codes);
+  const page = IP.toGray(warped);
   const learned = (opts.learnedTemplates || []).filter((t) => opts.codes.some((c) => normalizeCode(c.code) === normalizeCode(t.code)));
   const pending = [];
   for (const { row, slot } of slots) {
+    const frames = slot === 'main'
+      ? classifyFrames(grid.days.map((_, d) => IP.frameDarkness(page.gray, page.w, page.h, cellRect(grid, d, row), grid.rowH)))
+      : null;
     for (let d = 0; d < days; d++) {
       const { x0, x1, y0, y1 } = cellRect(grid, d, row);
       const ix = (x1 - x0) * 0.1, iy = (y1 - y0) * 0.12;
       const cellCanvas = IP.crop(warped, x0 + ix, y0 + iy, x1 - x0 - 2 * ix, y1 - y0 - 2 * iy);
-      const prep = IP.prepareCell(cellCanvas);
+      const frame = frames?.[d];
+      const prep = IP.prepareCell(frame?.boxed ? IP.eraseFrame(cellCanvas) : cellCanvas);
       const thumb = IP.crop(warped, x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4, 64 / (y1 - y0)).toDataURL('image/jpeg', 0.8);
       const vec = prep.blank ? null : vectorFromCanvas(prep.canvas);
-      pending.push({ day: d + 1, slot, prep, thumb, vec });
+      const g = grayCell(warped, { x0, x1, y0, y1 });
+      const ink = cellInk(g);
+      pending.push({ day: d + 1, slot, gray: g, inked: ink.ink > 0.25, clear: ink.line && ink.ink < 0.12, prep, thumb, vec, cellCanvas, boxed: !!frame?.boxed, frameSure: frame ? frame.sure : true });
     }
   }
   // Pass 1: classify with font + learned templates.
@@ -354,13 +452,52 @@ export async function analyzeImage(src, opts) {
     for (const p of pending) if (p.vec) p.cls = classify(p.vec, templates.filter((t) => t.vec !== p.vec));
   }
 
+  // Grayscale reading of everything that holds print.
+  const printed = pending.filter((p) => !p.clear && (p.inked || !p.prep.blank));
+  const readings = readCells(printed.map((p) => p.gray), opts.codes);
+  readings.forEach((ranked, i) => { printed[i].ranked = ranked; });
+  const winners = new Set(printed.filter((p) => p.ranked[0]?.score > 0.8).map((p) => p.ranked[0].code));
+
   const cells = [];
   let done = 0;
   for (const p of pending) {
     done++;
     progress('cells', done / pending.length);
-    if (p.prep.blank || !p.vec) {
+    if (p.clear || (!p.inked && (p.prep.blank || !p.vec))) {
       cells.push({ day: p.day, slot: p.slot, blank: true, code: null, raw: '', score: 100, uncertain: false, thumb: p.thumb });
+      continue;
+    }
+    if (p.slot === 'ot') {
+      // The OT row may hold a remark instead of a code.
+      const t = await recognize(IP.crop(p.cellCanvas, 0, 0, p.cellCanvas.width, p.cellCanvas.height, 3), { psm: 7 });
+      const notes = readNote(p.gray, readings.size);
+      let n1 = notes[0];
+      // "ot3" is the beginning of "ot3.5": when both fit, the longer one is printed.
+      const longer = n1 && notes.find((n) => n.code.startsWith(`${n1.code}.`) && n1.score - n.score < 0.05);
+      if (longer) n1 = longer;
+      const n2 = notes.find((n) => n !== n1 && !n1.code.startsWith(`${n.code}.`));
+      const byShape = n1 && n1.score > 0.75 && n1.score > (p.ranked[0]?.score ?? 0) + 0.05 ? n1.code : null;
+      const byText = parseNote(t.text);
+      if (byShape && byShape !== byText) {
+        const margin = n1.score - (n2?.score ?? 0);
+        // Both readers see the same hours, even if OCR garbled the letters ("063.5").
+        const hours = /(\d)[.,](\d)$/.exec(t.text.trim());
+        const agree = !!hours && byShape === `ot${hours[1]}.${hours[2]}`;
+        cells.push({ day: p.day, slot: p.slot, blank: false, code: null, note: byShape, raw: t.text, score: Math.round(n1.score * 100), margin, uncertain: !agree && (!!byText || !!longer || margin < 0.03), thumb: p.thumb });
+        continue;
+      }
+      const note = byText;
+      if (note) {
+        cells.push({ day: p.day, slot: p.slot, blank: false, code: null, note, raw: t.text, score: Math.round(t.confidence), uncertain: false, thumb: p.thumb });
+        continue;
+      }
+    }
+    const gScore = grayScore(p.ranked, winners);
+    const gCode = p.ranked[0]?.code ?? null;
+    if (!p.cls) {
+      // Print that the shape reader could not isolate: never report it as empty.
+      const code = gScore >= 25 ? gCode : null;
+      cells.push({ day: p.day, slot: p.slot, blank: false, code, raw: '', score: gScore, uncertain: !code || gScore < UNCERTAIN_SCORE || !p.frameSure, boxed: p.boxed, thumb: p.thumb });
       continue;
     }
     const [top, second] = p.cls;
@@ -368,7 +505,14 @@ export async function analyzeImage(src, opts) {
     let score = shapeScore(top.score, margin);
     let code = top.code;
     let raw = '';
-    if (score < UNCERTAIN_SCORE) {
+    let conflict = false;
+    if (gScore >= UNCERTAIN_SCORE || (gCode === code && gScore > score)) {
+      // Two confident readers that disagree: keep one, but ask the user.
+      conflict = gCode !== code && score >= UNCERTAIN_SCORE;
+      code = gCode;
+      score = conflict ? 60 : Math.max(gScore, gCode === top.code ? score : 0);
+    }
+    if (score < UNCERTAIN_SCORE && !conflict) {
       const t = await recognize(p.prep.canvas, { psm: 8, whitelist });
       const m = matchCode(opts.codes, t.text, t.confidence);
       raw = t.text;
@@ -376,7 +520,8 @@ export async function analyzeImage(src, opts) {
       else if (m.code && m.score >= 85 && !m.ambiguous && score < 40) { code = m.code; score = Math.min(m.score, 65); }
     }
     if (score < 25) code = null;
-    cells.push({ day: p.day, slot: p.slot, blank: false, code, raw, score, uncertain: !code || score < UNCERTAIN_SCORE, thumb: p.thumb, vec: p.vec });
+    const uncertain = !code || score < UNCERTAIN_SCORE || !p.frameSure;
+    cells.push({ day: p.day, slot: p.slot, blank: false, code, raw, score, uncertain, boxed: p.boxed, thumb: p.thumb, vec: p.vec });
   }
   result.cells = cells;
   return result;
@@ -446,6 +591,8 @@ export function analyzeTextItems(items, opts) {
     for (let d = 1; d <= days; d++) {
       const txt = byDay.get(d);
       if (!txt) { cells.push({ day: d, slot, blank: true, code: null, raw: '', score: 100, uncertain: false }); continue; }
+      const note = slot === 'ot' ? parseNote(txt) : null;
+      if (note) { cells.push({ day: d, slot, blank: false, code: null, note, raw: txt, score: 100, uncertain: false }); continue; }
       const m = matchCode(opts.codes, txt, 100);
       // Text from a PDF is exact: only an exact code match counts as certain.
       const exact = normalizeCode(m.code) === normalizeCode(txt);
@@ -487,9 +634,18 @@ export function cellsToDays(cells, codes, year, month) {
     out[iso] ||= { kind: 'empty', code: null, ot: null };
     const e = out[iso];
     if (c.slot === 'main') {
+      const rest = c.code && codes.some((x) => x.type === 'rest' && normalizeCode(x.code) === normalizeCode(c.code));
       if (c.blank) { e.kind = 'empty'; e.blankCell = true; }
+      else if (c.boxed && c.code && !rest) {
+        // Framed code = overtime shift on a day without a normal shift.
+        e.kind = 'rest';
+        e.ot = { code: c.code, raw: c.raw, score: c.score, uncertain: c.uncertain, thumb: c.thumb };
+      }
       else { e.kind = c.code ? 'shift' : 'unknown'; e.code = c.code; e.raw = c.raw; e.score = c.score; e.uncertain = c.uncertain; }
       e.thumb = c.thumb;
+    } else if (c.note) {
+      e.note = c.note;
+      if (c.uncertain) e.uncertain = true;
     } else if (!c.blank) {
       e.ot = { code: c.code, raw: c.raw, score: c.score, uncertain: c.uncertain, thumb: c.thumb };
     }

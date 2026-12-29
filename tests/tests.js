@@ -1,9 +1,9 @@
 // Browser test suite. Fictitious data only. Open tests/index.html via a local server.
 import * as D from '../js/dates.js';
-import { DEFAULT_CODES, matchCode, codeSimilarity, codeSpan, codeWorked, validateCodeDef, findCode } from '../js/codes.js';
-import { emptySchedule, computeStats, dayStatus, nextShift } from '../js/schedule.js';
+import { DEFAULT_CODES, matchCode, codeSimilarity, codeSpan, codeWorked, validateCodeDef, findCode, upgradeCodes } from '../js/codes.js';
+import { emptySchedule, computeStats, dayStatus, nextShift, parseOtHours } from '../js/schedule.js';
 import { scheduleToIcs, buildIcs, foldLine, escapeText, eventUid } from '../js/ics-export.js';
-import { findMatricule, editDistance, analyzeTextItems, cellsToDays, isActualLabel, looksLikeOT, analyzeImage, shapeScore } from '../js/schedule-parser.js';
+import { findMatricule, editDistance, analyzeTextItems, cellsToDays, isActualLabel, looksLikeOT, analyzeImage, shapeScore, parseNote, classifyFrames } from '../js/schedule-parser.js';
 import { pickDayColumns, trackRows, resolveConflicts, homography, detectTableQuad } from '../js/image-processing.js';
 import { validateBackup, stripTransient } from '../js/storage.js';
 
@@ -56,7 +56,37 @@ test('Time spans incl. overnight', () => {
 /* ---------- codes ---------- */
 test('Default code table matches the legend', () => {
   const m = Object.fromEntries(codes.map((c) => [c.code, `${c.start}-${c.end}`]));
-  eq(m, { '7t': '07:30-20:00', '7s': '07:30-16:00', '8a': '08:00-16:30', '8b': '08:00-20:30', '8e': '08:00-18:30' });
+  eq(m, { '7t': '07:30-20:00', '7s': '07:30-16:00', '8a': '08:00-16:30', '8b': '08:00-20:30', '8e': '08:00-18:30', X: '-' });
+  eq(findCode(codes, 'x').type, 'rest');
+});
+test('Saved code lists gain X once, without touching the rest', () => {
+  const old = codes.filter((c) => c.code !== 'X').map((c) => ({ ...c, breakMin: 30 }));
+  const up = upgradeCodes(old);
+  eq(up.length, old.length + 1);
+  eq(up[0].breakMin, 30);
+  eq(upgradeCodes(up), up);
+});
+test('OT-row remarks: recognised, never turned into a shift', () => {
+  eq(parseNote('supply'), 'supply');
+  eq(parseNote('OT 3.5'), 'ot3.5');
+  eq(parseNote('8a'), null);
+  eq(parseNote('7t'), null);
+  eq(parseOtHours('ot3.5'), 3.5);
+  eq(parseOtHours('supply'), 0);
+  const days = cellsToDays([{ day: 1, slot: 'main', code: '7t', score: 99 }, { day: 1, slot: 'ot', note: 'ot3.5' }], codes, 2027, 1);
+  eq(days['2027-01-01'].ot, null);
+  const s = computeStats({ days }, codes);
+  eq([s.worked, s.workedMin, s.otWorkedMin], [1, 540, 210]);
+});
+test('Framed code = OT shift; X = day off; blank stays empty', () => {
+  const days = cellsToDays([
+    { day: 1, slot: 'main', code: '8b', boxed: true, score: 99 }, { day: 2, slot: 'main', code: 'X', score: 99 },
+    { day: 3, slot: 'main', blank: true }, { day: 4, slot: 'main', code: null, boxed: true, uncertain: true },
+  ], codes, 2027, 1);
+  const s = computeStats({ days }, codes);
+  eq([s.worked, s.otDays, s.rest, s.empty, s.uncertain], [0, 1, 1, 1, 1]);
+  const flags = classifyFrames([1, 1.1, 0.9, 1, 1.05, 2].map((h) => ({ h, v: h })));
+  eq(flags.map((f) => f.boxed), [false, false, false, false, false, true]);
 });
 test('Durations and breaks', () => {
   const c = { ...findCode(codes, '8a'), breakMin: 60 };
@@ -94,7 +124,8 @@ test('Empty and unreadable cells are never counted as rest', () => {
   eq(dayStatus(s.days['2026-12-04'], codes), 'error');
   eq(dayStatus(s.days['2026-12-06'], codes), 'empty');
   const st = computeStats(s, codes);
-  eq(st.rest, 1);
+  eq(st.rest, 0, 'the rest day has an OT shift: worked, not off');
+  eq(st.otDays, 1);
   eq(st.uncertain, 1);
   eq(st.empty, 31 - 5);
 });
@@ -297,6 +328,62 @@ test('Image pipeline: synthetic roster, auto corners, correct row and dates', as
   for (const [d, code] of Object.entries(expected.main)) want[`main:${d}`] = code;
   for (const [d, code] of Object.entries(expected.ot)) want[`ot:${d}`] = code;
   eq(got, want);
+}, 120000);
+
+// Second layout: uneven day widths, title far above the table, X, framed codes, remarks.
+function drawUnevenRoster() {
+  const c = document.createElement('canvas');
+  c.width = 2000; c.height = 800;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f4f4f0'; ctx.fillRect(0, 0, 2000, 800);
+  ctx.fillStyle = '#111'; ctx.strokeStyle = '#222'; ctx.lineWidth = 2;
+  ctx.font = '26px Tahoma, sans-serif';
+  ctx.fillText('ตารางเวรประจำเดือน มกราคม 2570', 60, 50);
+  const top = 250, rowH = 40, rows = 10;
+  const xs = [40, 130, 340, 440, 480];
+  for (let d = 1; d <= 31; d++) xs.push(xs[xs.length - 1] + (d % 7 === 3 ? 66 : d % 3 ? 38 : 44));
+  const first = 4;
+  for (const w of [60, 50, 50]) xs.push(xs[xs.length - 1] + w);
+  const right = xs[xs.length - 1];
+  for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(40, top + r * rowH); ctx.lineTo(right, top + r * rowH); ctx.stroke(); }
+  for (const x of xs) { ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, top + rows * rowH); ctx.stroke(); }
+  const put = (txt, x0, x1, r, font) => {
+    ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(txt, (x0 + x1) / 2, top + (r + 0.5) * rowH);
+  };
+  const day = (d) => [xs[first + d - 1], xs[first + d]];
+  for (let d = 1; d <= 31; d++) put(String(d), ...day(d), 1, '18px Arial');
+  const base = ['X', '8a', '7t', '8b', '8a', 'X', '8b', '8a'];
+  const ids = ['710101', '710102', '710555', '710104'];
+  let expected = null;
+  ids.forEach((id, i) => {
+    const r = 2 + i * 2, main = {}, boxed = [];
+    put(id, xs[0], xs[1], r, '18px Arial');
+    put('จริง', xs[3], xs[4], r, '16px Tahoma');
+    put('OT', xs[3], xs[4], r + 1, '16px Tahoma');
+    for (let d = 1; d <= 31; d++) {
+      main[d] = base[(d + i * 3) % base.length];
+      put(main[d], ...day(d), r, '19px Arial');
+      if (main[d] !== 'X' && (d + i) % 6 === 0) {
+        boxed.push(d);
+        const mid = (day(d)[0] + day(d)[1]) / 2;
+        ctx.lineWidth = 3; ctx.strokeRect(mid - 15, top + r * rowH + 5, 30, rowH - 10); ctx.lineWidth = 2;
+      }
+    }
+    if (id === '710555') { put('supply', ...day(10), r + 1, '17px Arial'); expected = { main, boxed, notes: { 10: 'supply' } }; }
+  });
+  return { canvas: c, expected };
+}
+
+test('Image pipeline: uneven columns, X, framed codes and remarks', async () => {
+  const { canvas, expected } = drawUnevenRoster();
+  const r = await analyzeImage(canvas, { quad: detectTableQuad(canvas), year: 2026, month: 12, matricule: '710555', codes });
+  if (r.error) throw new Error('analysis error: ' + r.error);
+  eq([r.year, r.month], [2027, 1], 'month from title');
+  const main = r.cells.filter((c) => c.slot === 'main');
+  eq(Object.fromEntries(main.map((c) => [c.day, c.code])), expected.main);
+  eq(main.filter((c) => c.boxed).map((c) => c.day), expected.boxed, 'framed days');
+  eq(Object.fromEntries(r.cells.filter((c) => c.slot === 'ot' && !c.blank).map((c) => [c.day, c.note || c.code])), expected.notes, 'remarks');
 }, 120000);
 
 /* ---------- runner ---------- */

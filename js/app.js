@@ -8,7 +8,7 @@ import { scheduleToIcs, buildIcs, shareOrDownload } from './ics-export.js';
 import { renderScan, resetScan } from './scanner.js';
 import { encodeVector } from './glyph-classifier.js';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
 
 export const state = {
   profile: null,
@@ -162,9 +162,10 @@ function renderCalendar(v) {
       time = entryTimes(otEntry);
       ot = '<span class="badge" title="OT">OT</span>';
     }
-    const aria = `${shortDate(iso)}: ${t('status.' + st)} ${label !== '–' ? label : ''} ${time}`;
+    const note = entry.note ? `<span class="time note">${esc(entry.note)}</span>` : '';
+    const aria = `${shortDate(iso)}: ${t('status.' + st)} ${label !== '–' ? label : ''} ${time} ${entry.note || ''}`;
     cells += `<button class="cal-day st-${st}${iso === now.iso ? ' today' : ''}" data-day="${iso}" aria-label="${esc(aria)}">
-      <span class="num">${d}</span><span class="code">${esc(label)}</span><span class="time">${esc(time)}</span>${ot}</button>`;
+      <span class="num">${d}</span><span class="code">${esc(label)}</span><span class="time">${esc(time)}</span>${note}${ot}</button>`;
   }
 
   const stats = computeStats(sch, state.codes);
@@ -283,7 +284,9 @@ export function openDaySheet(schedule, iso, onSave) {
       <div class="row"><label for="cb">${t('day.break')}</label><input id="cb" type="number" min="0" step="5" inputmode="numeric" value="${esc(entry.breakMin ?? 0)}"></div>
     </div>
     <div class="section-title">${t('day.ot')}</div>
-    <div class="list"><div class="row"><label for="ot">${t('day.ot')}</label>${otRead}<select id="ot">${otOptions}</select></div></div>
+    <div class="list"><div class="row"><label for="ot">${t('day.ot')}</label>${otRead}<select id="ot">${otOptions}</select></div>
+      <div class="row"><label for="note">${t('day.note')}</label><input id="note" type="text" maxlength="60" autocapitalize="off" value="${esc(entry.note || '')}" placeholder="supply, ot3.5"></div></div>
+    <div class="hint">${t('day.noteHint')}</div>
     <div class="stack" style="margin-top:16px">
       <button class="btn" data-act="save">${t('day.save')}</button>
       ${schedule.validated ? `<button class="btn secondary" data-act="exportday">${t('day.exportDay')}</button>` : ''}
@@ -307,6 +310,8 @@ export function openDaySheet(schedule, iso, onSave) {
         e.start = sheet.querySelector('#cs').value; e.end = sheet.querySelector('#ce').value;
         e.breakMin = Math.max(0, Number(sheet.querySelector('#cb').value) || 0);
       }
+      const note = sheet.querySelector('#note').value.trim();
+      if (note) e.note = note;
       if (entry.thumb) e.thumb = entry.thumb;
       e.confirmed = true;
       return e;
@@ -333,7 +338,7 @@ function icsOpts() {
     titlePrefix: state.settings.eventTitle || 'OPD',
     department: state.profile.department,
     profileKey: profileKey(),
-    labels: lang() === 'th' ? { duration: 'ระยะเวลา', break: 'พัก', department: 'แผนก' } : undefined,
+    labels: lang() === 'th' ? { duration: 'ระยะเวลา', break: 'พัก', note: 'หมายเหตุ', department: 'แผนก' } : undefined,
     customLabel: lang() === 'th' ? 'กำหนดเอง' : 'Custom',
   };
 }

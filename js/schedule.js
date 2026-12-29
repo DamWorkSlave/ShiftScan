@@ -19,6 +19,12 @@ export function emptySchedule(year, month, source = 'manual') {
   return { id: monthKey(year, month), year, month, validated: false, source, createdAt: now, updatedAt: now, days };
 }
 
+/** Overtime hours written as a remark ("ot3.5"): part of that day's shift, not an extra one. */
+export function parseOtHours(note) {
+  const m = /(?:^|\s)ot\s*(\d+(?:[.,]\d+)?)/i.exec(String(note || ''));
+  return m ? Number(m[1].replace(',', '.')) : 0;
+}
+
 /** Resolve the effective times for a day entry (or an OT sub-entry). */
 export function resolveTimes(entry, codes) {
   if (!entry) return null;
@@ -61,16 +67,21 @@ export function computeStats(schedule, codes) {
   if (!schedule) return s;
   for (const entry of Object.values(schedule.days)) {
     const st = dayStatus(entry, codes);
-    if (st === 'empty') s.empty++;
+    const hasOT = !!(entry.ot && (entry.ot.code || entry.ot.start));
+    // A day worked as overtime is neither a day off nor a day left to fill in.
+    if (hasOT && (st === 'empty' || st === 'rest')) { /* counted below */ }
+    else if (st === 'empty') s.empty++;
     else if (st === 'rest') s.rest++;
     else if (st === 'error') s.uncertain++;
     if (['work', 'long', 'other'].includes(st)) {
       s.worked++;
       if (st === 'long') s.long++;
       const m = entryMinutes(entry, codes);
-      s.spanMin += m.span; s.workedMin += m.worked;
+      const extra = Math.min(m.worked, Math.round(parseOtHours(entry.note) * 60));
+      s.spanMin += m.span; s.workedMin += m.worked - extra;
+      s.otSpanMin += extra; s.otWorkedMin += extra;
     }
-    if (entry.ot && (entry.ot.code || entry.ot.start)) {
+    if (hasOT) {
       const m = entryMinutes({ kind: entry.ot.code ? 'shift' : 'custom', ...entry.ot }, codes);
       if (m.span) { s.otDays++; s.otSpanMin += m.span; s.otWorkedMin += m.worked; }
     }

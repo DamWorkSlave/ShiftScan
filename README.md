@@ -21,6 +21,13 @@ L'OCR appliqué à la photo entière ne marche pas sur ce type de planning : les
 8. **Lecture des cases** : chaque case est comparée à des modèles de formes (codes dessinés dans plusieurs polices, puis formes apprises sur le document lui-même et sur les validations précédentes). Tesseract sert de second avis pour les cas douteux.
 9. **Validation** : les cases incertaines sont affichées en premier, avec la miniature de la case d'origine. Une case vide n'est **jamais** considérée automatiquement comme un jour de repos : il faut le confirmer (bouton « marquer les cases vides comme repos »).
 
+Présentations acceptées : colonnes de jours régulières ou de largeurs inégales (le jour 1 est alors déduit des numéros imprimés).
+
+- **X** : jour de repos explicite. Une case vide reste « non renseignée ».
+- **Code encadré** : service OT, enregistré comme heures supplémentaires et non comme service normal.
+- **`ot3.5` dans la ligne OT** : 3,5 h du service du jour comptées en heures supplémentaires, sans créer un second service.
+- **`supply` dans la ligne OT** : conservé comme note, sans effet sur les heures.
+
 Pour un **PDF numérique**, le texte et ses coordonnées sont lus directement, sans OCR. Un PDF scanné est rendu en image puis passe par le processus ci-dessus.
 
 Résultat mesuré sur la photo de référence (1024 px, compressée, feuille pliée) : pour la ligne imprimée testée, 21 cases sur 21 correctes, dont 1 signalée « à vérifier ». La ligne manuscrite est entièrement signalée comme incertaine, ce qui est le comportement voulu.
@@ -38,6 +45,7 @@ ShiftScan/
 │   ├── scanner.js          Onglet Scanner : import, coins, analyse, validation
 │   ├── image-processing.js Redressement, seuillage, détection de grille
 │   ├── glyph-classifier.js Reconnaissance des codes par comparaison de formes
+│   ├── gray-matcher.js   Seconde lecture en niveaux de gris (petits caractères, mentions OT)
 │   ├── schedule-parser.js  Pipeline image / PDF → cases de l'employée
 │   ├── ocr.js              Tesseract.js local
 │   ├── pdf-parser.js       PDF.js local
@@ -106,7 +114,7 @@ Limites réelles :
 
 ## Statistiques
 
-Jours travaillés, repos confirmés, journées longues, journées non renseignées, cases à vérifier, amplitude de présence, heures travaillées (amplitude moins les pauses configurées) et heures supplémentaires. Les heures supplémentaires ne sont comptées qu'à partir des lignes OT, jamais déduites de la durée d'une journée.
+Jours travaillés, repos confirmés, journées longues, journées non renseignées, cases à vérifier, amplitude de présence, heures travaillées (amplitude moins les pauses configurées) et heures supplémentaires. Les heures supplémentaires ne sont comptées qu'à partir des lignes OT, des codes encadrés et des mentions `otN`, jamais déduites de la durée d'une journée.
 
 ## Résolution de problèmes
 

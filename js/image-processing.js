@@ -390,6 +390,89 @@ export function pickDayColumns(xs, days, forcedStart = null) {
   };
 }
 
+/** Same result shape as pickDayColumns, for a known first column and uneven widths. */
+export function columnsFrom(xs, start, days) {
+  const gaps = [];
+  for (let i = 0; i < xs.length - 1; i++) gaps.push([xs[i], xs[i + 1]]);
+  if (start < 0 || start + days > gaps.length) return null;
+  const columns = gaps.slice(start, start + days);
+  return {
+    columns,
+    before: gaps.slice(0, start),
+    after: gaps.slice(start + days),
+    score: 0,
+    width: (columns[days - 1][1] - columns[0][0]) / days,
+    start,
+    gapCount: gaps.length,
+  };
+}
+
+const medianOf = (a) => { const s = [...a].sort((p, q) => p - q); return s[s.length >> 1] || 0; };
+
+/**
+ * Darkness of the ruling around a cell: { h: top + bottom, v: left + right }.
+ * A code framed by its own box roughly doubles both compared with a plain cell.
+ */
+export function frameDarkness(gray, w, h, rect, rowH) {
+  const { x0, x1, y0, y1 } = rect;
+  const m = rowH * 0.11;
+  const inner = [];
+  for (let y = Math.round(y0 + m); y < y1 - m; y++) for (let x = Math.round(x0 + m); x < x1 - m; x++) inner.push(gray[y * w + x]);
+  inner.sort((a, b) => a - b);
+  const bg = inner[Math.floor(inner.length * 0.7)] || 255;
+  const dark = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : Math.max(0, bg - gray[y * w + x] - 8) / bg);
+  const cx = (x0 + x1) / 2, half = rowH * 0.25;
+  const band = (a, b) => {
+    const sums = [];
+    for (let x = Math.round(cx - half); x <= cx + half; x++) {
+      let s = 0;
+      for (let y = Math.round(a); y <= b; y++) s += dark(x, y);
+      sums.push(s);
+    }
+    return medianOf(sums);
+  };
+  // Darkness of each pixel column, taken where the code itself is printed.
+  const side = (a, b) => {
+    let s = 0;
+    for (let x = Math.round(a); x <= b; x++) {
+      const col = [];
+      for (let y = Math.round(y0 + rowH * 0.2); y <= y1 - rowH * 0.2; y++) col.push(dark(x, y));
+      col.sort((p, q) => p - q);
+      s += col[Math.floor(col.length * 0.25)]; // a full-height line, not a letter
+    }
+    return s;
+  };
+  return {
+    h: band(y0 - rowH * 0.11, y0 + rowH * 0.25) + band(y1 - rowH * 0.25, y1 + rowH * 0.11),
+    v: side(x0 - rowH * 0.11, cx - rowH * 0.15) + side(cx + rowH * 0.15, x1 + rowH * 0.11),
+  };
+}
+
+/** Blank out the box around a framed code so only the code remains. */
+export function eraseFrame(cellCanvas) {
+  const { gray, w, h } = toGray(cellCanvas);
+  const bin = adaptiveThreshold(gray, w, h, Math.max(15, (h / 2) | 1), 14);
+  const top = Math.round(h * 0.2), bottom = Math.round(h * 0.8);
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  const ctx = out.getContext('2d');
+  ctx.drawImage(cellCanvas, 0, 0);
+  const sorted = [...gray].sort((a, b) => a - b);
+  const bg = sorted[Math.floor(sorted.length * 0.7)];
+  ctx.fillStyle = `rgb(${bg},${bg},${bg})`;
+  ctx.fillRect(0, 0, w, top);
+  ctx.fillRect(0, bottom, w, h - bottom);
+  // Outermost full-height strokes on each side are the box.
+  const full = (x) => { let n = 0; for (let y = top; y < bottom; y++) n += bin[y * w + x]; return n >= (bottom - top) * 0.85; };
+  let left = 0, right = w;
+  for (let x = 0; x < w * 0.45; x++) if (full(x)) left = x + 1;
+  for (let x = w - 1; x > w * 0.55; x--) if (full(x)) right = x;
+  const pad = Math.round(h * 0.04);
+  if (left) ctx.fillRect(0, 0, left + pad, h);
+  if (right < w) ctx.fillRect(right - pad, 0, w - right + pad, h);
+  return out;
+}
+
 /**
  * Follow horizontal lines from one strip to the next so that row k means the same
  * row everywhere, even when the paper is folded or bowed.
