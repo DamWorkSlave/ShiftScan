@@ -1,6 +1,6 @@
 // ShiftScan service worker: precaches the whole app (including OCR engine and
 // language data) so it works offline after the first visit. Same-origin only.
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const CACHE = `shiftscan-${VERSION}`;
 
 const ASSETS = [
@@ -40,8 +40,10 @@ const ASSETS = [
   './assets/vendor/pdfjs/pdf.worker.min.mjs',
 ];
 
+// 'no-cache' revalidates with the server: without it an update could store files up to
+// 10 minutes old from the HTTP cache under the new version and keep serving them.
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'no-cache' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
