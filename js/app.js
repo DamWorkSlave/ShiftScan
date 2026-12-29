@@ -8,7 +8,7 @@ import { scheduleToIcs, buildIcs, shareOrDownload } from './ics-export.js';
 import { renderScan, resetScan } from './scanner.js';
 import { encodeVector } from './glyph-classifier.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 export const state = {
   profile: null,
@@ -84,6 +84,24 @@ export function render() {
 }
 
 /* ---------- helpers ---------- */
+
+/** Thai / English switch shown next to a finished schedule. */
+export function langSwitchHtml() {
+  const btn = (l, label, name) => `<button data-lang="${l}" lang="${l}" aria-label="${name}" aria-pressed="${lang() === l}">${label}</button>`;
+  return `<div class="seg lang-switch" role="group" aria-label="${esc(t('set.language'))}">${btn('th', 'ไทย', 'ไทย')}${btn('en', 'EN', 'English')}</div>`;
+}
+
+export function bindLangSwitch(root) {
+  root.querySelectorAll('.lang-switch [data-lang]').forEach((b) => b.addEventListener('click', async () => {
+    const next = b.dataset.lang;
+    if (next === lang()) return;
+    await loadLocale(next);
+    state.settings.lang = next;
+    await store.kvSet('settings', state.settings);
+    applyI18n();
+    render();
+  }));
+}
 
 let toastTimer;
 export function toast(msg) {
@@ -191,7 +209,7 @@ function renderCalendar(v) {
     <div class="card"><div class="section-title" style="margin:0 0 8px">${t('cal.next')}</div>${nextHtml}</div>
     ${sch ? '' : `<div class="card empty-state"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
       <p>${t('cal.noSchedule')}</p><div class="btn-row"><button class="btn" data-act="scan">${t('cal.scanCta')}</button><button class="btn secondary" data-act="manual">${t('cal.manualCta')}</button></div></div>`}
-    <div class="card"><div class="cal-grid">${cells}</div>${legendHtml()}</div>
+    <div class="card">${sch ? langSwitchHtml() : ''}<div class="cal-grid">${cells}</div>${legendHtml()}</div>
     <div class="stats">
       ${statTile(stats.worked, t('stat.worked'))}
       ${statTile(stats.rest, t('stat.rest'))}
@@ -205,6 +223,7 @@ function renderCalendar(v) {
     <div style="margin-top:16px"><button class="btn" data-act="export" ${sch?.validated ? '' : 'disabled'}>
       <svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>${t('cal.export')}</button></div>`;
 
+  bindLangSwitch(v);
   v.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
     let { year: y, month: m } = state.cal;
     m += Number(b.dataset.nav);

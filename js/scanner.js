@@ -1,5 +1,5 @@
 // Scan tab: import → corner adjustment → analysis → review/validation.
-import { state, render, go, esc, toast, openDaySheet, commitDraft, monthLabel, shortDate, entryLabel, entryTimes } from './app.js';
+import { state, render, go, esc, toast, openDaySheet, commitDraft, monthLabel, shortDate, entryLabel, entryTimes, langSwitchHtml, bindLangSwitch } from './app.js';
 import { t, lang } from './i18n.js';
 import * as D from './dates.js';
 import * as IP from './image-processing.js';
@@ -353,7 +353,7 @@ function renderReview(v) {
     </tr>`;
   }).join('');
 
-  v.innerHTML = `<div class="header"><div><h1>${t('scan.review')}</h1><div class="sub">${esc(monthLabel(d.year, d.month))}${r?.detected?.month ? ' · ' + esc(t('scan.detected', { month: monthLabel(r.detected.year || d.year, r.detected.month) })) : ''}</div></div></div>
+  v.innerHTML = `<div class="header"><div><h1>${t('scan.review')}</h1><div class="sub">${esc(monthLabel(d.year, d.month))}${r?.detected?.month ? ' · ' + esc(t('scan.detected', { month: monthLabel(r.detected.year || d.year, r.detected.month) })) : ''}</div></div>${langSwitchHtml()}</div>
     ${fromScan ? `<div class="banner ${needsConfirm ? 'warn' : 'ok'}"><div class="grow">${needsConfirm
       ? (lang() === 'th' ? `อ่านรหัสได้ใกล้เคียง (${esc(r.fuzzyRead)}) ไม่ตรงกับ ${esc(state.profile.matricule)} ทุกตัว กรุณาตรวจว่าแถวที่ไฮไลต์เป็นของคุณ` : `The ID read (${esc(r.fuzzyRead)}) is close to, but not exactly, ${esc(state.profile.matricule)}. Check that the highlighted row is yours.`)
       : (r.rowSource === 'manual' ? t('scan.foundManual') : t('scan.found'))}
@@ -370,6 +370,7 @@ function renderReview(v) {
       <button class="btn plain" id="discard">${t('scan.cancel')}</button>
     </div>`;
 
+  bindLangSwitch(v);
   if (r?.warped) {
     const wrap = v.querySelector('#gridwrap');
     const c = overlayCanvas(r);
