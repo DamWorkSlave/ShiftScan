@@ -1,6 +1,6 @@
 // ShiftScan service worker: precaches the whole app (including OCR engine and
 // language data) so it works offline after the first visit. Same-origin only.
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CACHE = `shiftscan-${VERSION}`;
 
 const ASSETS = [

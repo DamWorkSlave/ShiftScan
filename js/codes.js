@@ -13,7 +13,7 @@ export const DEFAULT_CODES = [
   { code: '7t', start: '07:30', end: '20:00', breakMin: 0, type: 'long', color: '#FF9500' },
   { code: '7s', start: '07:30', end: '16:00', breakMin: 0, type: 'normal', color: '#007AFF' },
   { code: '8a', start: '08:00', end: '16:30', breakMin: 0, type: 'normal', color: '#0A84FF' },
-  { code: '8b', start: '08:00', end: '20:30', breakMin: 0, type: 'long', color: '#FF7A00' },
+  { code: '8b', start: '08:00', end: '20:30', breakMin: 0, type: 'long', color: '#FF2D92' },
   { code: '8e', start: '08:00', end: '18:30', breakMin: 0, type: 'other', color: '#AF52DE' },
   { code: 'X', start: '', end: '', breakMin: 0, type: 'rest', color: '#34C759' },
 ];
@@ -52,6 +52,11 @@ function charScore(expected, got) {
 export function upgradeCodes(codes) {
   if (findCode(codes, 'X')) return codes;
   return [...codes, { ...DEFAULT_CODES.find((c) => c.code === 'X') }];
+}
+
+/** 8b used to share the orange of 7t: recolour it unless the user picked a colour. */
+export function recolorCodes(codes) {
+  return codes.map((c) => (normalizeCode(c.code) === '8b' && String(c.color).toUpperCase() === '#FF7A00' ? { ...c, color: '#FF2D92' } : c));
 }
 
 /** Similarity between a known code and OCR text (0..1). */

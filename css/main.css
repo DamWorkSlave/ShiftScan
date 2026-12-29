@@ -165,6 +165,13 @@ button { cursor: pointer; }
 .st-rest { background: var(--tint-rest); } .st-rest .code { color: var(--c-rest); }
 .st-error { background: var(--tint-error); } .st-error .code { color: var(--c-error); }
 .st-empty .code { color: var(--c-empty); }
+/* Each code keeps its own colour (Settings); the st-* colours above are the fallback. */
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  [data-colored] { --code-ink: color-mix(in srgb, var(--code) 62%, black); --code-tint: color-mix(in srgb, var(--code) 18%, transparent); }
+  [data-theme="dark"] [data-colored] { --code-ink: color-mix(in srgb, var(--code) 72%, white); --code-tint: color-mix(in srgb, var(--code) 26%, transparent); }
+  .cal-day[data-colored], .legend i[data-colored], .review button.cellbtn[data-colored] { background: var(--code-tint); }
+  .cal-day[data-colored] .code, .next .big[data-colored], .review button.cellbtn[data-colored] { color: var(--code-ink); }
+}
 @media (min-width: 560px) { .cal-day { aspect-ratio: 1; } .cal-day .time { font-size: 11px; } }
 
 .legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--text-2); margin-top: 12px; }

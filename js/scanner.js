@@ -1,5 +1,5 @@
 // Scan tab: import → corner adjustment → analysis → review/validation.
-import { state, render, go, esc, toast, openDaySheet, commitDraft, monthLabel, shortDate, entryLabel, entryTimes, langSwitchHtml, bindLangSwitch } from './app.js';
+import { state, render, go, esc, toast, openDaySheet, commitDraft, monthLabel, shortDate, entryLabel, entryTimes, codeColorAttr, langSwitchHtml, bindLangSwitch } from './app.js';
 import { t, lang } from './i18n.js';
 import * as D from './dates.js';
 import * as IP from './image-processing.js';
@@ -346,7 +346,7 @@ function renderReview(v) {
     return `<tr class="${unc ? 'uncertain' : ''}">
       <td style="white-space:nowrap">${esc(shortDate(iso))}</td>
       <td>${e.thumb ? `<img src="${e.thumb}" alt="">` : ''}</td>
-      <td><button class="cellbtn" data-edit="${iso}" aria-label="${esc(shortDate(iso))}">${esc(otOnly ? e.ot.code || '⌚' : entryLabel({ ...e, confirmed: !unc }))}</button></td>
+      <td><button class="cellbtn"${unc ? '' : codeColorAttr(otOnly ? { kind: 'shift', ...e.ot } : e)} data-edit="${iso}" aria-label="${esc(shortDate(iso))}">${esc(otOnly ? e.ot.code || '⌚' : entryLabel({ ...e, confirmed: !unc }))}</button></td>
       <td class="muted" style="font-size:13px">${esc(times)}</td>
       <td>${otTxt}${e.note ? `<div class="muted" style="font-size:12px">${esc(e.note)}</div>` : ''}</td>
       <td style="font-size:13px">${stateTxt}${conf ? `<div class="muted">${conf}</div>` : ''}</td>

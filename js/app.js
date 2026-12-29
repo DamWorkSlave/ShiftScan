@@ -8,7 +8,7 @@ import { scheduleToIcs, buildIcs, shareOrDownload } from './ics-export.js';
 import { renderScan, resetScan } from './scanner.js';
 import { encodeVector } from './glyph-classifier.js';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 export const state = {
   profile: null,
@@ -138,6 +138,13 @@ export function entryLabel(entry) {
   return entry.code || '?';
 }
 
+/** Style attribute carrying the colour chosen for this entry's code ('' if none applies). */
+export function codeColorAttr(entry) {
+  if (!['work', 'long', 'other'].includes(dayStatus(entry, state.codes)) || entry.kind === 'custom') return '';
+  const color = findCode(state.codes, entry.code)?.color;
+  return /^#[0-9a-f]{6}$/i.test(color || '') ? ` data-colored style="--code:${color}"` : '';
+}
+
 export function entryTimes(entry) {
   const tm = resolveTimes(entry, state.codes);
   return tm ? `${tm.start}–${tm.end}` : '';
@@ -170,6 +177,7 @@ function renderCalendar(v) {
     const hasOT = entry.ot && (entry.ot.code || entry.ot.start);
     let st = dayStatus(entry, state.codes);
     let label = entryLabel(entry);
+    let color = codeColorAttr(entry);
     let time = entryTimes(entry);
     let ot = hasOT ? '<span class="badge" title="OT">+OT</span>' : '';
     // A day off (or blank) with an OT shift is shown as that OT shift.
@@ -177,12 +185,13 @@ function renderCalendar(v) {
       const otEntry = { kind: entry.ot.code ? 'shift' : 'custom', ...entry.ot };
       st = dayStatus(otEntry, state.codes);
       label = entryLabel(otEntry);
+      color = codeColorAttr(otEntry);
       time = entryTimes(otEntry);
       ot = '<span class="badge" title="OT">OT</span>';
     }
     const note = entry.note ? `<span class="time note">${esc(entry.note)}</span>` : '';
     const aria = `${shortDate(iso)}: ${t('status.' + st)} ${label !== '–' ? label : ''} ${time} ${entry.note || ''}`;
-    cells += `<button class="cal-day st-${st}${iso === now.iso ? ' today' : ''}" data-day="${iso}" aria-label="${esc(aria)}">
+    cells += `<button class="cal-day st-${st}${iso === now.iso ? ' today' : ''}"${color} data-day="${iso}" aria-label="${esc(aria)}">
       <span class="num">${d}</span><span class="code">${esc(label)}</span><span class="time">${esc(time)}</span>${note}${ot}</button>`;
   }
 
@@ -193,7 +202,7 @@ function renderCalendar(v) {
   if (nx) {
     const when = nx.iso === now.iso ? t('cal.today') : nx.iso === D.addDays(now.iso, 1) ? t('cal.tomorrow') : shortDate(nx.iso);
     const st = dayStatus(nx.entry, state.codes);
-    nextHtml = `<div class="next"><div class="big" style="color:var(--c-${st === 'work' ? 'work' : st})">${esc(nx.entry.code || '⌚')}${nx.entry.isOT ? ' <span class="pill" style="background:var(--tint-long)">OT</span>' : ''}</div>
+    nextHtml = `<div class="next"><div class="big"${codeColorAttr(nx.entry) || ` style="color:var(--c-${st})"`}>${esc(nx.entry.code || '⌚')}${nx.entry.isOT ? ' <span class="pill" style="background:var(--tint-long)">OT</span>' : ''}</div>
       <div><div style="font-weight:600">${esc(when)}</div><div class="muted">${nx.times.start} – ${nx.times.end}</div></div></div>`;
   }
 
@@ -209,7 +218,7 @@ function renderCalendar(v) {
     <div class="card"><div class="section-title" style="margin:0 0 8px">${t('cal.next')}</div>${nextHtml}</div>
     ${sch ? '' : `<div class="card empty-state"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
       <p>${t('cal.noSchedule')}</p><div class="btn-row"><button class="btn" data-act="scan">${t('cal.scanCta')}</button><button class="btn secondary" data-act="manual">${t('cal.manualCta')}</button></div></div>`}
-    <div class="card">${sch ? langSwitchHtml() : ''}<div class="cal-grid">${cells}</div>${legendHtml()}</div>
+    <div class="card">${sch ? langSwitchHtml() : ''}<div class="cal-grid">${cells}</div>${legendHtml(sch)}</div>
     <div class="stats">
       ${statTile(stats.worked, t('stat.worked'))}
       ${statTile(stats.rest, t('stat.rest'))}
@@ -252,9 +261,18 @@ function statTile(value, label) {
   return `<div class="stat"><div class="v">${esc(value)}</div><div class="k">${esc(label)}</div></div>`;
 }
 
-function legendHtml() {
-  const items = [['work', ''], ['long', ''], ['other', ''], ['rest', '✓'], ['error', '?'], ['empty', '–']];
-  return `<div class="legend">${items.map(([k, mark]) => `<span><i class="st-${k}" style="color:var(--c-${k})">${mark}</i>${t('status.' + k)}</span>`).join('')}</div>`;
+function legendHtml(sch) {
+  let items = [['work', ''], ['long', ''], ['other', ''], ['rest', '✓'], ['error', '?'], ['empty', '–']];
+  let codesHtml = '';
+  if (sch) {
+    // With a schedule, explain the colours by the codes really used this month.
+    const entries = Object.values(sch.days).flatMap((e) => [e, e.ot?.code ? { kind: 'shift', code: e.ot.code } : null]).filter(Boolean);
+    const used = state.codes.filter((c) => c.type !== 'rest' && entries.some((e) => e.kind === 'shift' && e.code && normalizeCode(e.code) === normalizeCode(c.code)));
+    codesHtml = used.map((c) => `<span><i${codeColorAttr({ kind: 'shift', code: c.code })}></i>${esc(c.code)} ${esc(c.start)}–${esc(c.end)}</span>`).join('');
+    const custom = entries.some((e) => e.kind === 'custom');
+    items = items.filter(([k]) => !['work', 'long'].includes(k) && (k !== 'other' || custom));
+  }
+  return `<div class="legend">${codesHtml}${items.map(([k, mark]) => `<span><i class="st-${k}" style="color:var(--c-${k})">${mark}</i>${t('status.' + k)}</span>`).join('')}</div>`;
 }
 
 /* ---------- day editor sheet ---------- */

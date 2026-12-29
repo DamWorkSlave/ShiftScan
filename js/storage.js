@@ -1,5 +1,5 @@
 // Local-only persistence in IndexedDB. Nothing leaves the device.
-import { DEFAULT_CODES, upgradeCodes } from './codes.js';
+import { DEFAULT_CODES, upgradeCodes, recolorCodes } from './codes.js';
 
 // Own database name: an earlier app on the same site used "shiftscan" with a
 // different layout, which must not be reused (or deleted) here.
@@ -86,6 +86,11 @@ export async function loadState() {
     await kvSet('codes', codeList);
   }
   await kvSet('codesV2', true);
+  if (codes && !(await kvGet('codesV3', false))) {
+    codeList = recolorCodes(codeList);
+    await kvSet('codes', codeList);
+  }
+  await kvSet('codesV3', true);
   return {
     profile: { ...DEFAULT_PROFILE, ...(profile || {}) },
     settings: { ...DEFAULT_SETTINGS, ...(settings || {}) },

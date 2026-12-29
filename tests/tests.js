@@ -1,6 +1,6 @@
 // Browser test suite. Fictitious data only. Open tests/index.html via a local server.
 import * as D from '../js/dates.js';
-import { DEFAULT_CODES, matchCode, codeSimilarity, codeSpan, codeWorked, validateCodeDef, findCode, upgradeCodes } from '../js/codes.js';
+import { DEFAULT_CODES, matchCode, codeSimilarity, codeSpan, codeWorked, validateCodeDef, findCode, upgradeCodes, recolorCodes } from '../js/codes.js';
 import { emptySchedule, computeStats, dayStatus, nextShift, parseOtHours } from '../js/schedule.js';
 import { scheduleToIcs, buildIcs, foldLine, escapeText, eventUid } from '../js/ics-export.js';
 import { findMatricule, editDistance, analyzeTextItems, cellsToDays, isActualLabel, looksLikeOT, analyzeImage, shapeScore, parseNote, classifyFrames } from '../js/schedule-parser.js';
@@ -65,6 +65,11 @@ test('Saved code lists gain X once, without touching the rest', () => {
   eq(up.length, old.length + 1);
   eq(up[0].breakMin, 30);
   eq(upgradeCodes(up), up);
+});
+test('7t and 8b have distinct colours; a colour picked by the user is kept', () => {
+  eq(new Set(['7t', '8a', '8b', '8e', 'X'].map((c) => findCode(codes, c).color)).size, 5);
+  eq(recolorCodes([{ code: '8b', color: '#ff7a00' }, { code: '7t', color: '#FF9500' }]).map((c) => c.color), ['#FF2D92', '#FF9500']);
+  eq(recolorCodes([{ code: '8b', color: '#123456' }])[0].color, '#123456');
 });
 test('OT-row remarks: recognised, never turned into a shift', () => {
   eq(parseNote('supply'), 'supply');
